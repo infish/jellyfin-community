@@ -7,6 +7,12 @@ const PERMISSIONS = {
     REQUEST_TV: 524288
 };
 
+function jellyfinAuthorization(header) {
+    if (/^MediaBrowser\s/i.test(header)) return header;
+    const token = header.replace(/^Bearer\s+/i, '').replace(/["\\]/g, '');
+    return `MediaBrowser Client="Jellyfin Household", Device="Community Gateway", DeviceId="community-gateway", Version="0.1.0", Token="${token}"`;
+}
+
 export class Upstreams {
     constructor(config, fetchImpl = fetch) {
         this.config = config;
@@ -42,8 +48,7 @@ export class Upstreams {
     }
 
     async avatar(authorId, header) {
-        const raw = header.replace(/^Bearer\s+/i, '');
-        const authorization = /^MediaBrowser\s/i.test(header) ? header : `MediaBrowser Client="Jellyfin Household", Device="Community Gateway", DeviceId="community-gateway", Version="0.1.0", Token="${raw.replace(/["\\]/g, '')}"`;
+        const authorization = jellyfinAuthorization(header);
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), this.config.upstreamTimeoutMs);
         try {
@@ -70,11 +75,15 @@ export class Upstreams {
                 policy: token === 'restricted-token' ? { EnableAllFolders: false } : { EnableAllFolders: true, BlockedTags: [], BlockUnratedItems: [], EnableContentDeletion: false }
             };
         }
-        const raw = header.replace(/^Bearer\s+/i, '');
-        const authorization = /^MediaBrowser\s/i.test(header) ? header : `MediaBrowser Client=\"Jellyfin Household\", Device=\"Community Gateway\", DeviceId=\"community-gateway\", Version=\"0.1.0\", Token=\"${raw.replace(/[\"\\]/g, '')}\"`;
+        const authorization = jellyfinAuthorization(header);
         const data = await this.json(`${this.config.jellyfinUrl}/Users/Me`, { headers: { Authorization: authorization } });
         if (!data?.Id || data.Policy?.IsDisabled) throw Object.assign(new Error('Invalid or disabled Jellyfin user'), { statusCode: 401 });
         return { id: data.Id, name: data.Name || 'Jellyfin user', isAdmin: data.Policy?.IsAdministrator === true, policy: data.Policy || {} };
+    }
+
+    async reportableItem(id, userId, header) {
+        return this.json(`${this.config.jellyfinUrl}/Items/${encodeURIComponent(id)}?${new URLSearchParams({ userId })}`,
+            { headers: { Authorization: jellyfinAuthorization(header) } });
     }
 
     isDiscoveryEligible(user) {
