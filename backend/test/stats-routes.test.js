@@ -63,7 +63,8 @@ test('admin overview returns setupNeeded when no key', async t => {
     assert.equal(res.headers['cache-control'], 'private, no-store');
     assert.equal(res.json().setupNeeded, true);
     const status = (await call(`${root}/status`)).json();
-    assert.deepEqual(status, { enabled: true, setupNeeded: true, collecting: false, since: null });
+    assert.deepEqual(status, { enabled: true, setupNeeded: true, collecting: false, since: null, health: { lastPollAt: null, lastError: null, lastLibraryRefreshAt: null } });
+    assert.deepEqual(res.json().health, status.health);
     app.requestBoard.libraryApiKey = 'key';
     assert.equal((await call(`${root}/overview?range=7d`)).json().setupNeeded, false);
 });

@@ -49,11 +49,12 @@ export class StatsStore {
             );
             CREATE TABLE IF NOT EXISTS stat_library(
                 item_id TEXT PRIMARY KEY,
-                type TEXT, name TEXT, series_id TEXT,
+                type TEXT, name TEXT, series_id TEXT, series_name TEXT,
                 date_added INTEGER, size_bytes INTEGER, seen_at INTEGER
             );
             INSERT OR IGNORE INTO migrations(version, applied_at) VALUES (20, datetime('now'));
         `);
+        if (!this.db.prepare('PRAGMA table_info(stat_library)').all().some(c => c.name === 'series_name')) this.db.exec('ALTER TABLE stat_library ADD COLUMN series_name TEXT');
     }
 
     tx(fn) {
@@ -114,8 +115,8 @@ export class StatsStore {
         const seen = this.now();
         this.tx(() => {
             this.db.exec('DELETE FROM stat_library');
-            const ins = this.db.prepare('INSERT OR REPLACE INTO stat_library(item_id,type,name,series_id,date_added,size_bytes,seen_at) VALUES (?,?,?,?,?,?,?)');
-            for (const r of rows) ins.run(r.itemId, r.type ?? null, r.name ?? null, r.seriesId ?? null, r.dateAdded ?? null, r.sizeBytes ?? null, seen);
+            const ins = this.db.prepare('INSERT OR REPLACE INTO stat_library(item_id,type,name,series_id,series_name,date_added,size_bytes,seen_at) VALUES (?,?,?,?,?,?,?,?)');
+            for (const r of rows) ins.run(r.itemId, r.type ?? null, r.name ?? null, r.seriesId ?? null, r.seriesName ?? null, r.dateAdded ?? null, r.sizeBytes ?? null, seen);
         });
     }
 }

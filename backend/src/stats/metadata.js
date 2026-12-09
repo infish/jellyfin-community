@@ -5,11 +5,23 @@ const sizeOf = it => { const s = (it.MediaSources ?? []).filter(m => Number.isFi
 const added = it => { const t = Date.parse(it.DateCreated); return Number.isNaN(t) ? null : t; };
 
 export class StatsMetadata {
-    constructor({ stats, json, jellyfinUrl, apiKey, now = Date.now }) {
-        this.stats = stats; this.json = json; this.url = jellyfinUrl; this.apiKey = apiKey; this.now = now; this.pending = new Set();
+    constructor({ stats, json, jellyfinUrl, apiKey, now = Date.now, log = () => {} }) {
+        this.stats = stats; this.json = json; this.url = jellyfinUrl; this.apiKey = apiKey; this.now = now; this.log = log; this.pending = new Set();
+        this.lastLibraryRefreshAt = null; this.lastError = null;
     }
 
     queue(itemId) { if (itemId) this.pending.add(String(itemId)); }
+
+    fail(err) {
+        this.lastError = { message: String(err?.message ?? err), at: this.now() };
+        try { this.log(err); } catch { /* ignore */ }
+    }
+
+    // One metadata tick: flush queued items, and retry the library snapshot while it is still empty.
+    async tick() {
+        await this.flush();
+        if (this.apiKey() && !this.stats.db.prepare('SELECT 1 FROM stat_library LIMIT 1').get()) await this.refreshLibrary();
+    }
 
     headers() {
         return { Authorization: `MediaBrowser Client="Jellyfin Community", Device="Analytics", DeviceId="community-analytics", Version="0.1.0", Token="${String(this.apiKey()).replace(/["\\]/g, '')}"` };
@@ -44,9 +56,13 @@ export class StatsMetadata {
         if (!ids.length) return;
         try {
             const data = await this.json(`${this.url}/Items?Ids=${ids.join(',')}&Fields=${ITEM_FIELDS}&EnableImages=false`, { headers: this.headers() });
-            for (const it of data?.Items ?? []) if (it?.Id) this.stats.upsertItem(...this.map(it));
-        } catch { return; }
+            for (const it of data?.Items ?? []) if (it?.Id) {
+                this.stats.upsertItem(...this.map(it));
+                if (it.Type === 'Episode' && it.SeriesId) this.queue(it.SeriesId);
+            }
+        } catch (err) { this.fail(err); return; }
         for (const id of ids) this.pending.delete(id);
+        this.lastError = null;
     }
 
     async refreshLibrary() {
@@ -56,10 +72,11 @@ export class StatsMetadata {
             for (let start = 0; ; start += PAGE) {
                 const data = await this.json(`${this.url}/Items?Recursive=true&IncludeItemTypes=Movie,Episode&Fields=DateCreated,MediaSources&EnableImages=false&StartIndex=${start}&Limit=${PAGE}`, { headers: this.headers() });
                 const items = data?.Items ?? [];
-                for (const it of items) rows.push({ itemId: it.Id, type: it.Type ?? null, name: it.Name ?? null, seriesId: it.SeriesId ?? null, dateAdded: added(it), sizeBytes: sizeOf(it) });
+                for (const it of items) rows.push({ itemId: it.Id, type: it.Type ?? null, name: it.Name ?? null, seriesId: it.SeriesId ?? null, seriesName: it.SeriesName ?? null, dateAdded: added(it), sizeBytes: sizeOf(it) });
                 if (items.length < PAGE) break;
             }
-        } catch { return; }
+        } catch (err) { this.fail(err); return; }
         this.stats.replaceLibrary(rows);
+        this.lastLibraryRefreshAt = this.now(); this.lastError = null;
     }
 }

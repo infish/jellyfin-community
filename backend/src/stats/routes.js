@@ -12,7 +12,7 @@ export function registerStats(app, store, upstreams, config) {
     const interval = Number(config.statsPollIntervalMs) || 0;
     const stats = store.stats;
     const queries = new StatsQueries(stats.db);
-    const metadata = new StatsMetadata({ stats, json: (url, options) => upstreams.json(url, options), jellyfinUrl: config.jellyfinUrl, apiKey: key });
+    const metadata = new StatsMetadata({ stats, json: (url, options) => upstreams.json(url, options), jellyfinUrl: config.jellyfinUrl, apiKey: key, log: err => app.log.warn({ err }, 'stats metadata request failed') });
     const collector = new StatsCollector({
         stats, onNewItem: id => metadata.queue(id), log: err => app.log.warn({ err }, 'stats collector poll failed'),
         fetchSessions: async () => key() ? upstreams.json(`${config.jellyfinUrl}/Sessions?activeWithinSeconds=60`, { headers: metadata.headers() }) : []
@@ -28,11 +28,13 @@ export function registerStats(app, store, upstreams, config) {
     const route = (path, handler) => app.get(`/api/community/admin/stats/${path}`, async (request, reply) => { admin(request, reply); return handler(request); });
     const range = request => request.query?.range ?? '30d';
 
+    const health = () => ({ lastPollAt: collector.lastSuccessAt, lastError: collector.lastError ?? metadata.lastError, lastLibraryRefreshAt: metadata.lastLibraryRefreshAt });
+
     route('status', () => ({
         enabled, setupNeeded: !key(), collecting: collector.timer != null,
-        since: stats.db.prepare('SELECT MIN(started_at) AS since FROM stat_plays').get()?.since ?? null
+        since: stats.db.prepare('SELECT MIN(started_at) AS since FROM stat_plays').get()?.since ?? null, health: health()
     }));
-    route('overview', request => ({ ...queries.overview(range(request)), setupNeeded: !key() }));
+    route('overview', request => ({ ...queries.overview(range(request)), setupNeeded: !key(), health: health() }));
     route('insights', request => queries.insights(range(request)));
     route('titles/:id', request => {
         const id = cleanId(request.params.id), r = range(request);
@@ -49,7 +51,7 @@ export function registerStats(app, store, upstreams, config) {
         if (!enabled || interval <= 0) return;
         const every = (fn, ms) => { const t = setInterval(fn, ms); t.unref(); timers.push(t); };
         collector.start(interval);
-        every(guard(() => metadata.flush(), 'metadata flush'), MINUTE);
+        every(guard(() => metadata.tick(), 'metadata flush'), MINUTE);
         const refresh = guard(() => metadata.refreshLibrary(), 'library refresh');
         every(refresh, DAY);
         refresh();

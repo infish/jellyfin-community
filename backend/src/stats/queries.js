@@ -23,11 +23,12 @@ export class StatsQueries {
 
     // Counted plays started in [from, to), joined with item metadata, normalised for aggregation.
     plays(from, to = Infinity, userId = null, withGenres = true) {
-        const rows = this.db.prepare(`SELECT p.*, i.type, i.name AS iname, i.series_id, i.series_name, i.year, i.video_height AS iheight
-            FROM stat_plays p LEFT JOIN stat_items i ON i.item_id = p.item_id
+        const rows = this.db.prepare(`SELECT p.*, i.type, i.name AS iname, i.series_id, i.series_name, COALESCE(i.year, sr.year) AS year, i.video_height AS iheight
+            FROM stat_plays p LEFT JOIN stat_items i ON i.item_id = p.item_id LEFT JOIN stat_items sr ON sr.item_id = i.series_id AND i.type = 'Episode'
             WHERE p.started_at >= ? AND p.started_at < ? AND p.watched_ms >= ? AND (? IS NULL OR p.user_id = ?) ORDER BY p.started_at, p.id`)
             .all(from, Number.isFinite(to) ? to : Number.MAX_SAFE_INTEGER, MIN_WATCH_MS, userId, userId);
-        const genres = withGenres ? group(this.forItems('SELECT item_id, genre FROM stat_item_genres', rows.map(r => r.item_id)), r => r.item_id) : new Map();
+        const genres = withGenres ? group(this.forItems('SELECT item_id, genre FROM stat_item_genres', rows.flatMap(r => r.series_id && r.type === 'Episode' ? [r.item_id, r.series_id] : [r.item_id])), r => r.item_id) : new Map();
+        const genresOf = r => { const own = genres.get(r.item_id); return (own ?? (r.type === 'Episode' && r.series_id ? genres.get(r.series_id) : null) ?? []).map(g => g.genre); };
         return rows.map(r => {
             const episode = r.type === 'Episode', rt = r.runtime_ms || 0;
             return { id: r.id, userId: r.user_id, userName: r.user_name, itemId: r.item_id, key: episode && r.series_id ? r.series_id : r.item_id,
@@ -35,7 +36,7 @@ export class StatsQueries {
                 episode, startedAt: r.started_at, endAt: r.ended_at ?? r.last_seen_at, watchMs: r.watched_ms, progress: rt ? Math.min(1, r.max_position_ms / rt) : 0,
                 finished: rt > 0 && r.max_position_ms >= 0.9 * rt, method: r.play_method, reasons: JSON.parse(r.transcode_reasons || '[]'),
                 height: r.video_height ?? r.iheight ?? null, audio: r.audio_language, subtitle: r.subtitle_language, device: r.device, year: r.year,
-                genres: (genres.get(r.item_id) ?? []).map(g => g.genre) };
+                genres: genresOf(r) };
         });
     }
 
@@ -107,9 +108,13 @@ export class StatsQueries {
 
     insights(range) {
         const { start } = this.window(range), rows = this.plays(start, Infinity, null, false), seen = new Set(rows.map(r => r.itemId));
-        const lib = this.db.prepare('SELECT item_id, name, date_added, size_bytes FROM stat_library').all();
-        const never = this.db.prepare('SELECT item_id, name, size_bytes FROM stat_library l WHERE NOT EXISTS (SELECT 1 FROM stat_plays p WHERE p.item_id = l.item_id AND p.watched_ms >= ?)').all(MIN_WATCH_MS);
-        const added = lib.filter(l => l.date_added != null && l.date_added >= start);
+        // Library counts are per title: a movie, or a series (all of its episodes together).
+        const played = new Set(this.db.prepare('SELECT DISTINCT item_id AS k FROM stat_plays WHERE watched_ms >= ?').all(MIN_WATCH_MS).map(r => r.k));
+        const lib = [...group(this.db.prepare('SELECT item_id, type, name, series_id, series_name, date_added, size_bytes FROM stat_library').all(), l => l.type === 'Episode' && l.series_id ? l.series_id : l.item_id)]
+            .map(([key, ls]) => { const sized = ls.filter(l => l.size_bytes != null), series = ls[0].type === 'Episode' && ls[0].series_id;
+                return { key, name: series ? (ls.find(l => l.series_name)?.series_name ?? ls[0].name) : ls[0].name, size_bytes: sized.length ? sized.reduce((a, l) => a + l.size_bytes, 0) : null,
+                    anyAdded: ls.some(l => l.date_added != null && l.date_added >= start), played: ls.some(l => played.has(l.item_id)), seen: ls.some(l => seen.has(l.item_id)) }; });
+        const never = lib.filter(l => !l.played), added = lib.filter(l => l.anyAdded);
         const givenUp = [...group(rows, r => r.key)].filter(([, rs]) => distinct(rs, r => r.userId) >= 2 && rs.every(r => r.progress <= 0.3)).map(([itemId, rs]) => ({ itemId, name: rs.at(-1).title }));
         // A series is "started" in range when it has no counted episode play before the range; its in-range plays then cover the last 14 days.
         const earlier = new Set(this.db.prepare(`SELECT DISTINCT COALESCE(i.series_id, p.item_id) AS k FROM stat_plays p JOIN stat_items i ON i.item_id = p.item_id
@@ -121,7 +126,7 @@ export class StatsQueries {
         for (const r of rows) { if (r.year) add(decades, `${Math.floor(r.year / 10) * 10}s`, 1); if (r.audio) add(audio, r.audio, 1); }
         return {
             neverWatched: { count: never.length, total: lib.length, biggest: never.sort((a, b) => (b.size_bytes ?? 0) - (a.size_bytes ?? 0)).slice(0, 5).map(l => ({ name: l.name, sizeBytes: l.size_bytes })) },
-            givenUp, newAdditionsWatchedPct: pct(added.filter(l => seen.has(l.item_id)).length, added.length),
+            givenUp, newAdditionsWatchedPct: pct(added.filter(l => l.seen || seen.has(l.key)).length, added.length),
             seriesFollowing: { started: startedSeries.length, continuing: startedSeries.filter(k => recent.has(k)).length },
             peak: this.peak(rows), transcodeReasons: share(reasons, tc.length, 'reason'), decades: share(decades, tot(decades), 'decade'),
             audioLanguages: share(audio, tot(audio), 'lang'), subtitlesOnPct: pct(rows.filter(r => r.subtitle).length, rows.length),

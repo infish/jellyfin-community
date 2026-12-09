@@ -88,16 +88,20 @@ test('insights', () => {
         { itemId: 'm1', type: 'Movie', name: 'Heat', dateAdded: at(1), sizeBytes: 5 },
         { itemId: 'm2', type: 'Movie', name: 'Abandoned', dateAdded: at(40), sizeBytes: 6 },
         { itemId: 'm3', type: 'Movie', name: 'Big', dateAdded: at(2), sizeBytes: 900 },
-        { itemId: 'm4', type: 'Movie', name: 'Small', dateAdded: at(50), sizeBytes: 1 }]);
+        { itemId: 'm4', type: 'Movie', name: 'Small', dateAdded: at(50), sizeBytes: 1 },
+        { itemId: 'e1', type: 'Episode', name: 'A', seriesId: 'sr1', seriesName: 'Show', dateAdded: at(40), sizeBytes: 7 },
+        { itemId: 'e8', type: 'Episode', name: 'B', seriesId: 'sr1', seriesName: 'Show', dateAdded: at(40), sizeBytes: 8 },
+        { itemId: 'e2', type: 'Episode', name: 'C', seriesId: 'sr2', seriesName: 'Other', dateAdded: at(3), sizeBytes: 400 },
+        { itemId: 'e3', type: 'Episode', name: 'D', seriesId: 'sr2', seriesName: 'Other', dateAdded: at(4), sizeBytes: 600 }]);
     add({ itemId: 'm1', playMethod: 'Transcode', transcodeReasons: ['AudioCodecNotSupported', 'ContainerNotSupported'], subtitleLanguage: 'eng' });
     add({ itemId: 'm1', playMethod: 'Transcode', userId: 'u2', userName: 'Bob', transcodeReasons: ['AudioCodecNotSupported'], audioLanguage: 'fra', startedAt: at(1, 12), lastSeenAt: at(1, 13) });
     add({ itemId: 'm2', maxPositionMs: 10 * MIN }); add({ itemId: 'm2', userId: 'u2', userName: 'Bob', maxPositionMs: 20 * MIN, startedAt: at(2) });
     add({ itemId: 'e1', startedAt: at(5) });
     const i = q.insights('7d');
-    assert.equal(i.neverWatched.count, 2); assert.equal(i.neverWatched.total, 4);
-    assert.deepEqual(i.neverWatched.biggest.map(b => b.name), ['Big', 'Small']);
+    assert.equal(i.neverWatched.count, 3); assert.equal(i.neverWatched.total, 6); // m3, m4 and series sr2; sr1 has a counted play
+    assert.deepEqual(i.neverWatched.biggest, [{ name: 'Other', sizeBytes: 1000 }, { name: 'Big', sizeBytes: 900 }, { name: 'Small', sizeBytes: 1 }]);
     assert.deepEqual(i.givenUp, [{ itemId: 'm2', name: 'Abandoned' }]);
-    assert.equal(i.newAdditionsWatchedPct, 50); // m1 and m3 added in range, m1 watched
+    assert.equal(i.newAdditionsWatchedPct, 33); // titles added in range: m1, m3, sr2 (two episodes count once); only m1 watched
     assert.deepEqual(i.seriesFollowing, { started: 1, continuing: 1 });
     assert.deepEqual(i.transcodeReasons, [{ reason: 'AudioCodecNotSupported', pct: 100 }, { reason: 'ContainerNotSupported', pct: 50 }]);
     assert.deepEqual(i.decades, [{ decade: '1990s', pct: 50 }, { decade: '2000s', pct: 50 }]);
@@ -220,4 +224,19 @@ test('insights and viewer only load range-scoped plays', () => {
     const pl = spy(s.db, 'FROM stat_plays p');
     q.insights('7d'); q.viewer('u1', '7d');
     assert.ok(pl.rows.length > 0); assert.ok(pl.rows.every(r => r.started_at >= at(7)));
+});
+
+test('episodes without genres or year fall back to the series row', () => {
+    const { s, q, add } = setup();
+    s.upsertItem({ itemId: 'sr1', type: 'Series', name: 'Show', year: 2011 }, ['Fantasy', 'Drama']);
+    s.upsertItem({ itemId: 'e1', type: 'Episode', name: 'Pilot', seriesId: 'sr1', seriesName: 'Show' });
+    s.upsertItem({ itemId: 'e2', type: 'Episode', name: 'Two', seriesId: 'sr1', seriesName: 'Show' }, []);
+    add({ itemId: 'e1' }); add({ itemId: 'e2', startedAt: at(2) });
+    const o = q.overview('7d');
+    assert.deepEqual(o.genres, [{ genre: 'Drama', watchMs: 120 * MIN }, { genre: 'Fantasy', watchMs: 120 * MIN }]);
+    assert.equal(o.viewers[0].topGenre, 'Drama');
+    assert.equal(q.viewer('u1', '7d').topGenre, 'Drama');
+    assert.deepEqual(q.insights('7d').decades, [{ decade: '2010s', pct: 100 }]);
+    const t = q.title('sr1', '7d');
+    assert.equal(t.item.type, 'Series'); assert.equal(t.item.year, 2011); assert.deepEqual(t.item.genres, ['Drama', 'Fantasy']);
 });

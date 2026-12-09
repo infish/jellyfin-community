@@ -18,7 +18,7 @@ function streamLanguage(streams, index) {
 export class StatsCollector {
     constructor({ stats, fetchSessions, onNewItem = () => {}, now = Date.now, log = () => {} }) {
         this.stats = stats; this.fetchSessions = fetchSessions; this.onNewItem = onNewItem; this.now = now; this.log = log;
-        this.plays = new Map(); this.seenItems = new Set(); this.lastErrorLog = -Infinity; this.timer = null;
+        this.plays = new Map(); this.seenItems = new Set(); this.lastErrorLog = -Infinity; this.timer = null; this.lastSuccessAt = null; this.lastError = null;
         stats.closeStale(60_000);
         for (const p of stats.openPlays()) {
             this.plays.set(`${p.sessionId}:${p.itemId}`, { play: p, missing: 0 });
@@ -69,8 +69,10 @@ export class StatsCollector {
     async poll() {
         try {
             this.tick(await this.fetchSessions());
+            this.lastSuccessAt = this.now(); this.lastError = null;
         } catch (err) {
             const now = this.now();
+            this.lastError = { message: String(err?.message ?? err), at: now };
             if (now - this.lastErrorLog >= LOG_EVERY_MS) { this.lastErrorLog = now; try { this.log(err); } catch { /* ignore */ } }
         }
     }

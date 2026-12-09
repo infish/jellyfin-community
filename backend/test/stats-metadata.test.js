@@ -6,6 +6,7 @@ import { StatsMetadata } from '../src/stats/metadata.js';
 
 const H = 3600000;
 const setup = (responses, { key = 'k"ey\\1', t = { v: 1_000_000_000 } } = {}) => {
+    const logs = [];
     const db = new DatabaseSync(':memory:'), stats = new StatsStore(db, () => t.v), calls = [];
     const json = async (url, options) => {
         calls.push({ url, options });
@@ -13,8 +14,8 @@ const setup = (responses, { key = 'k"ey\\1', t = { v: 1_000_000_000 } } = {}) =>
         if (r instanceof Error) throw r;
         return r;
     };
-    const md = new StatsMetadata({ stats, json, jellyfinUrl: 'http://jf', apiKey: () => key, now: () => t.v });
-    return { db, stats, calls, md, t };
+    const md = new StatsMetadata({ stats, json, jellyfinUrl: 'http://jf', apiKey: () => key, now: () => t.v, log: e => logs.push(e) });
+    return { db, stats, calls, md, t, logs };
 };
 const movie = (o = {}) => ({
     Id: 'a1', Type: 'Movie', Name: 'Film', ProductionYear: 2020, RunTimeTicks: 72_000_000_000, DateCreated: '2021-01-02T03:04:05.0000000Z',
@@ -89,4 +90,36 @@ test('no api key means no request', async () => {
     const r = setup({ Items: [] }, { key: '' });
     r.md.queue('a1'); await r.md.flush(); await r.md.refreshLibrary();
     assert.equal(r.calls.length, 0);
+});
+
+test('flush queues the series of a fetched episode once', async () => {
+    const r = setup(url => ({ Items: url.includes('Ids=e1') ? [{ Id: 'e1', Type: 'Episode', Name: 'Ep', SeriesId: 'sr1', SeriesName: 'Show' }] : [{ Id: 'sr1', Type: 'Series', Name: 'Show', ProductionYear: 2011, Genres: ['Drama'] }] }));
+    r.md.queue('e1'); await r.md.flush(); assert.equal(r.calls.length, 1);
+    await r.md.flush(); assert.equal(r.calls.length, 2);
+    assert.ok(r.calls[1].url.includes('Ids=sr1'));
+    assert.equal(r.db.prepare('SELECT year FROM stat_items WHERE item_id=?').get('sr1').year, 2011);
+    await r.md.flush(); r.md.queue('e1'); await r.md.flush(); assert.equal(r.calls.length, 2);
+});
+
+test('failures are logged and recorded; success records the library refresh time', async () => {
+    const f = setup(() => new Error('down'));
+    f.md.queue('x'); await f.md.flush(); await f.md.refreshLibrary();
+    assert.equal(f.logs.length, 2); assert.equal(f.md.lastError.message, 'down'); assert.equal(f.md.lastError.at, 1_000_000_000); assert.equal(f.md.lastLibraryRefreshAt, null);
+    const ok = setup({ Items: [] });
+    ok.t.v += 5; await ok.md.refreshLibrary();
+    assert.equal(ok.md.lastLibraryRefreshAt, 1_000_000_005); assert.equal(ok.md.lastError, null);
+});
+
+test('tick retries an empty library on every flush tick and stops once it has rows', async () => {
+    const r = setup((url, n) => n === 1 ? new Error('boom') : { Items: [{ Id: 'm1', Type: 'Movie', Name: 'N' }] });
+    await r.md.tick(); assert.equal(r.calls.length, 1); assert.equal(r.md.lastLibraryRefreshAt, null);
+    await r.md.tick(); assert.equal(r.calls.length, 2); assert.equal(r.md.lastLibraryRefreshAt, 1_000_000_000);
+    await r.md.tick(); assert.equal(r.calls.length, 2);
+    const none = setup({ Items: [] }, { key: '' }); await none.md.tick(); assert.equal(none.calls.length, 0);
+});
+
+test('library rows keep the series name', async () => {
+    const r = setup({ Items: [{ Id: 'e1', Type: 'Episode', Name: 'Ep', SeriesId: 'sr1', SeriesName: 'Show' }] });
+    await r.md.refreshLibrary();
+    assert.equal(r.db.prepare('SELECT series_name FROM stat_library').get().series_name, 'Show');
 });

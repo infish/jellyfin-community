@@ -114,3 +114,14 @@ test('start/stop manage an unref-ed timer', () => {
     const { c } = setup();
     c.start(1_000_000); assert.ok(c.timer); c.stop(); assert.equal(c.timer, null);
 });
+
+test('poll records lastSuccessAt and lastError, and success clears the error', async () => {
+    const { c, clock } = setup();
+    assert.equal(c.lastSuccessAt, null); assert.equal(c.lastError, null);
+    await c.poll(); assert.equal(c.lastSuccessAt, clock.t);
+    c.fetchSessions = async () => { throw new Error('nope'); };
+    clock.t += 1000; await c.poll();
+    assert.deepEqual(c.lastError, { message: 'nope', at: clock.t }); assert.equal(c.lastSuccessAt, clock.t - 1000);
+    c.fetchSessions = async () => []; clock.t += 1000; await c.poll();
+    assert.equal(c.lastError, null); assert.equal(c.lastSuccessAt, clock.t);
+});
