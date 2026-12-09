@@ -18,7 +18,7 @@ are ignored.
 ## Setup
 
 Collection uses the Jellyfin library API key the Requests page already uses
-(Requests, background library checks), or `JELLYFIN_LIBRARY_API_KEY`. Without
+(Requests → Automatic library checks), or `JELLYFIN_LIBRARY_API_KEY`. Without
 it the Analytics page shows a setup message and nothing is collected.
 
 `STATS_ENABLED` (default `true`) turns the feature off when set to `false`:
