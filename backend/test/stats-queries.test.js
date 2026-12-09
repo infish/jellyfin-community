@@ -45,10 +45,8 @@ test('overview totals, perDay, viewers, genres, people, resolution, method, devi
     assert.equal(o.previousWatchMs, 10 * MIN);
     assert.equal(q.overview('all').previousWatchMs, null);
     assert.equal(q.overview('30d').totals.plays, 5);
-    assert.deepEqual(o.perDay, [
-        { day: new Date(at(3)).toLocaleDateString('sv'), movieMs: 5 * MIN, seriesMs: 0 },
-        { day: new Date(at(2)).toLocaleDateString('sv'), movieMs: 0, seriesMs: 30 * MIN },
-        { day: new Date(at(1)).toLocaleDateString('sv'), movieMs: 60 * MIN, seriesMs: 0 }]);
+    const dk = n => new Date(at(n)).toLocaleDateString('sv');
+    assert.deepEqual(o.perDay, [7, 6, 5, 4, 3, 2, 1, 0].map(n => ({ day: dk(n), movieMs: n === 3 ? 5 * MIN : n === 1 ? 60 * MIN : 0, seriesMs: n === 2 ? 30 * MIN : 0 })));
     assert.deepEqual(o.viewers.map(v => [v.userId, v.name, v.watchMs, v.plays, v.topGenre]), [['u1', 'Ann', 60 * MIN, 1, 'Crime'], ['u2', 'Bob', 30 * MIN, 1, 'Drama'], ['u3', 'Cy', 5 * MIN, 1, null]]);
     assert.deepEqual(o.titles.map(t => [t.itemId, t.name, t.type, t.plays, t.viewers, t.finishedPct]), [['m1', 'Heat', 'Movie', 1, 1, 0], ['sr1', 'Show', 'Series', 1, 1, 100], ['zz', 'Unknown title', null, 1, 1, 0]]);
     assert.deepEqual(o.genres, [{ genre: 'Crime', watchMs: 60 * MIN }, { genre: 'Drama', watchMs: 90 * MIN }].sort((a, b) => b.watchMs - a.watchMs));
@@ -67,7 +65,7 @@ test('series titles roll up episodes', () => {
     const o = q.overview('7d');
     assert.equal(o.titles.length, 1);
     assert.deepEqual(o.titles[0], { itemId: 'sr1', name: 'Show', type: 'Series', plays: 2, watchMs: 120 * MIN, viewers: 2, finishedPct: 0 });
-    assert.equal(o.totals.titles, 1); assert.equal(o.totals.episodes, 2);
+    assert.equal(o.totals.titles, 2); assert.equal(o.totals.episodes, 2);
 });
 
 test('year range starts on 1 January local time', () => {
@@ -155,4 +153,71 @@ test('viewer', () => {
     assert.equal(v.heatmap[1][4], 60 * MIN); assert.equal(v.heatmap[2][3], 20 * MIN);
     assert.deepEqual(v.titles, [{ itemId: 'm1', name: 'Heat', watchMs: 60 * MIN, genre: 'Crime' }, { itemId: 'sr1', name: 'Show', watchMs: 20 * MIN, genre: 'Drama' }]);
     assert.deepEqual(v.devices, [{ device: 'TV', pct: 75 }, { device: 'Phone', pct: 25 }]);
+});
+
+test('totals count distinct items: titles = movies + episodes', () => {
+    const { s, q, add } = setup();
+    s.upsertItem({ itemId: 'm1', type: 'Movie', name: 'Heat' });
+    s.upsertItem({ itemId: 'e1', type: 'Episode', name: 'A', seriesId: 'sr1', seriesName: 'Show' });
+    add({ itemId: 'm1' }); add({ itemId: 'm1', startedAt: at(2), lastSeenAt: at(2) });
+    add({ itemId: 'e1' }); add({ itemId: 'e1', startedAt: at(2), lastSeenAt: at(2) });
+    const t = q.overview('7d').totals;
+    assert.equal(t.plays, 4); assert.equal(t.titles, 2); assert.equal(t.movies, 1); assert.equal(t.episodes, 1);
+});
+
+test('viewer is null when the user has no counted play', () => {
+    const { q, add } = setup();
+    add({ watchedMs: 1 * MIN });
+    assert.equal(q.viewer('u1', '7d'), null);
+    assert.equal(q.viewer('u1', 'all'), null);
+    add({ startedAt: at(40), lastSeenAt: at(40) });
+    assert.equal(q.viewer('u1', '7d').plays, 0);
+});
+
+test('perDay is zero-filled from range start through today', () => {
+    const { q, add } = setup();
+    add({ startedAt: at(5), lastSeenAt: at(5) }); add({ startedAt: at(1), lastSeenAt: at(1), watchedMs: 30 * MIN });
+    const dk = n => new Date(at(n)).toLocaleDateString('sv');
+    const d7 = q.overview('7d').perDay;
+    assert.equal(d7.length, 8); assert.equal(d7[0].day, dk(7)); assert.equal(d7.at(-1).day, dk(0));
+    assert.deepEqual(d7[0], { day: dk(7), movieMs: 0, seriesMs: 0 }); assert.deepEqual(d7.at(-1), { day: dk(0), movieMs: 0, seriesMs: 0 });
+    assert.equal(d7[2].movieMs, 60 * MIN); assert.equal(d7[6].movieMs, 30 * MIN);
+    const all = q.overview('all').perDay;
+    assert.equal(all.length, 6); assert.equal(all[0].day, dk(5)); assert.equal(all.at(-1).day, dk(0));
+    assert.deepEqual(setup().q.overview('all').perDay, []);
+});
+
+// Records every row returned by queries touching the given table.
+function spy(db, table) {
+    const rows = []; let calls = 0, prepare = db.prepare.bind(db);
+    db.prepare = sql => {
+        const st = prepare(sql);
+        if (!sql.includes(table)) return st;
+        const all = st.all.bind(st);
+        st.all = (...a) => { calls++; const r = all(...a); rows.push(...r); return r; };
+        return st;
+    };
+    return { rows, get calls() { return calls; } };
+}
+
+test('genre and people tables are loaded once per call and only for played items', () => {
+    const { s, q, add } = setup();
+    s.upsertItem({ itemId: 'm1', type: 'Movie', name: 'Heat' }, ['Crime'], [{ id: 'a1', name: 'Pacino', role: 'Actor' }, { id: 'd1', name: 'Mann', role: 'Director' }]);
+    s.upsertItem({ itemId: 'm2', type: 'Movie', name: 'Old' }, ['Western'], [{ id: 'a2', name: 'Eastwood', role: 'Actor' }]);
+    add({ itemId: 'm1' }); add({ itemId: 'm2', startedAt: at(40), lastSeenAt: at(40) });
+    const g = spy(s.db, 'stat_item_genres'), p = spy(s.db, 'stat_item_people');
+    q.overview('7d');
+    assert.equal(g.calls, 1); assert.equal(p.calls, 1);
+    assert.deepEqual(g.rows.map(r => r.item_id), ['m1']); assert.ok(p.rows.every(r => r.item_id === 'm1') && p.rows.length === 2);
+    const g2 = spy(s.db, 'stat_item_genres'); q.viewer('u1', '7d');
+    assert.ok(g2.calls <= 1); assert.ok(g2.rows.every(r => r.item_id === 'm1'));
+});
+
+test('insights and viewer only load range-scoped plays', () => {
+    const { s, q, add } = setup();
+    s.upsertItem({ itemId: 'm1', type: 'Movie', name: 'Heat' }, ['Crime']);
+    add({ itemId: 'm1' }); add({ itemId: 'm1', userId: 'u2', userName: 'Bob', startedAt: at(60), lastSeenAt: at(60) });
+    const pl = spy(s.db, 'FROM stat_plays p');
+    q.insights('7d'); q.viewer('u1', '7d');
+    assert.ok(pl.rows.length > 0); assert.ok(pl.rows.every(r => r.started_at >= at(7)));
 });

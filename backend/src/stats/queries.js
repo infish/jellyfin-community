@@ -22,12 +22,12 @@ export class StatsQueries {
     }
 
     // Counted plays started in [from, to), joined with item metadata, normalised for aggregation.
-    plays(from, to = Infinity, userId = null) {
+    plays(from, to = Infinity, userId = null, withGenres = true) {
         const rows = this.db.prepare(`SELECT p.*, i.type, i.name AS iname, i.series_id, i.series_name, i.year, i.video_height AS iheight
             FROM stat_plays p LEFT JOIN stat_items i ON i.item_id = p.item_id
             WHERE p.started_at >= ? AND p.started_at < ? AND p.watched_ms >= ? AND (? IS NULL OR p.user_id = ?) ORDER BY p.started_at, p.id`)
             .all(from, Number.isFinite(to) ? to : Number.MAX_SAFE_INTEGER, MIN_WATCH_MS, userId, userId);
-        const genres = group(this.db.prepare('SELECT item_id, genre FROM stat_item_genres').all(), r => r.item_id);
+        const genres = withGenres ? group(this.forItems('SELECT item_id, genre FROM stat_item_genres', rows.map(r => r.item_id)), r => r.item_id) : new Map();
         return rows.map(r => {
             const episode = r.type === 'Episode', rt = r.runtime_ms || 0;
             return { id: r.id, userId: r.user_id, userName: r.user_name, itemId: r.item_id, key: episode && r.series_id ? r.series_id : r.item_id,
@@ -39,16 +39,37 @@ export class StatsQueries {
         });
     }
 
+    // Rows of a "SELECT item_id, ..." query restricted to the given item ids (one statement, chunked for the bind limit).
+    forItems(sql, ids, extra = '', params = []) {
+        const uniq = [...new Set(ids)], out = [];
+        for (let i = 0; i < uniq.length; i += 500) {
+            const chunk = uniq.slice(i, i + 500);
+            out.push(...this.db.prepare(`${sql} WHERE item_id IN (${chunk.map(() => '?').join(',')})${extra}`).all(...chunk, ...params));
+        }
+        return out;
+    }
+
+    watchSum(from, to = Number.MAX_SAFE_INTEGER) {
+        return this.db.prepare('SELECT COALESCE(SUM(watched_ms), 0) AS s FROM stat_plays WHERE watched_ms >= ? AND started_at >= ? AND started_at < ?').get(MIN_WATCH_MS, from, to).s;
+    }
+
     previousWatchMs(range) {
         const { now, start } = this.window(range);
-        return range === 'all' ? null : sum(this.plays(start - (now - start), start));
+        return range === 'all' ? null : this.watchSum(start - (now - start), start);
     }
 
     genreMs(rows) { const m = new Map(); for (const r of rows) for (const g of r.genres) add(m, g, r.watchMs); return m; }
     topGenre(rows) { return rank(this.genreMs(rows), 1)[0]?.[0] ?? null; }
 
-    people(role, rows, n) {
-        const people = group(this.db.prepare('SELECT item_id, name FROM stat_item_people WHERE role = ?').all(role), r => r.item_id);
+    peopleByRole(rows) {
+        const m = { Actor: new Map(), Director: new Map() };
+        for (const p of this.forItems('SELECT item_id, name, role FROM stat_item_people', rows.map(r => r.itemId), " AND role IN ('Actor', 'Director')")) {
+            const g = m[p.role]; if (!g.has(p.item_id)) g.set(p.item_id, []); g.get(p.item_id).push(p);
+        }
+        return m;
+    }
+
+    people(people, rows, n) {
         const ms = new Map(), titles = new Map();
         for (const r of rows) for (const p of new Set((people.get(r.itemId) ?? []).map(x => x.name).filter(Boolean))) {
             add(ms, p, r.watchMs); (titles.get(p) ?? titles.set(p, new Set()).get(p)).add(r.key);
@@ -57,8 +78,11 @@ export class StatsQueries {
     }
 
     overview(range) {
-        const { start } = this.window(range), rows = this.plays(start);
+        const { now, start } = this.window(range), rows = this.plays(start), byRole = this.peopleByRole(rows);
         const days = new Map();
+        // Zero-fill one entry per local calendar day from the range start (first counted play for 'all') through today.
+        const first = range === 'all' ? rows[0]?.startedAt : start;
+        if (first != null) for (const d = new Date(first); dayKey(d.getTime()) <= dayKey(now); d.setDate(d.getDate() + 1)) days.set(dayKey(d.getTime()), { movieMs: 0, seriesMs: 0 });
         for (const r of rows) { const d = days.get(dayKey(r.startedAt)) ?? days.set(dayKey(r.startedAt), { movieMs: 0, seriesMs: 0 }).get(dayKey(r.startedAt)); d[r.episode ? 'seriesMs' : 'movieMs'] += r.watchMs; }
         const viewers = [...group(rows, r => r.userId)].map(([userId, rs]) => ({ userId, name: rs.at(-1).userName, watchMs: sum(rs), plays: rs.length, topGenre: this.topGenre(rs) }));
         const titles = [...group(rows, r => r.key)].map(([itemId, rs]) => ({ itemId, name: rs.at(-1).title, type: rs.at(-1).type, plays: rs.length, watchMs: sum(rs),
@@ -70,25 +94,28 @@ export class StatsQueries {
             if (r.device) add(devices, r.device, r.watchMs);
         }
         return {
-            totals: { watchMs: sum(rows), plays: rows.length, activeViewers: viewers.length, titles: titles.length, movies: rows.filter(r => !r.episode).length, episodes: rows.filter(r => r.episode).length },
+            totals: { watchMs: sum(rows), plays: rows.length, activeViewers: viewers.length, titles: distinct(rows, r => r.itemId), movies: distinct(rows.filter(r => !r.episode), r => r.itemId), episodes: distinct(rows.filter(r => r.episode), r => r.itemId) },
             previousWatchMs: this.previousWatchMs(range),
             perDay: [...days].sort(([a], [b]) => a.localeCompare(b)).map(([day, v]) => ({ day, ...v })),
             viewers: viewers.sort((a, b) => b.watchMs - a.watchMs || a.name?.localeCompare(b.name)),
             titles: titles.sort((a, b) => b.watchMs - a.watchMs || a.name.localeCompare(b.name)).slice(0, 20),
             genres: rank(this.genreMs(rows)).map(([genre, watchMs]) => ({ genre, watchMs })),
-            actors: this.people('Actor', rows, 10), directors: this.people('Director', rows, 10), resolution, playMethod,
+            actors: this.people(byRole.Actor, rows, 10), directors: this.people(byRole.Director, rows, 10), resolution, playMethod,
             devices: rank(devices).map(([device, watchMs]) => ({ device, watchMs })),
         };
     }
 
     insights(range) {
-        const { now, start } = this.window(range), rows = this.plays(start), all = this.plays(0);
-        const lib = this.db.prepare('SELECT item_id, name, date_added, size_bytes FROM stat_library').all(), seen = new Set(all.map(r => r.itemId));
-        const never = lib.filter(l => !seen.has(l.item_id)), added = lib.filter(l => l.date_added != null && l.date_added >= start);
+        const { start } = this.window(range), rows = this.plays(start, Infinity, null, false), seen = new Set(rows.map(r => r.itemId));
+        const lib = this.db.prepare('SELECT item_id, name, date_added, size_bytes FROM stat_library').all();
+        const never = this.db.prepare('SELECT item_id, name, size_bytes FROM stat_library l WHERE NOT EXISTS (SELECT 1 FROM stat_plays p WHERE p.item_id = l.item_id AND p.watched_ms >= ?)').all(MIN_WATCH_MS);
+        const added = lib.filter(l => l.date_added != null && l.date_added >= start);
         const givenUp = [...group(rows, r => r.key)].filter(([, rs]) => distinct(rs, r => r.userId) >= 2 && rs.every(r => r.progress <= 0.3)).map(([itemId, rs]) => ({ itemId, name: rs.at(-1).title }));
-        const firstSeen = new Map(); for (const r of all.filter(r => r.episode)) if (!firstSeen.has(r.key)) firstSeen.set(r.key, r.startedAt);
-        const startedSeries = [...firstSeen].filter(([, t]) => t >= start).map(([k]) => k);
-        const recent = new Set(all.filter(r => r.episode && r.startedAt >= now - 14 * DAY).map(r => r.key));
+        // A series is "started" in range when it has no counted episode play before the range; its in-range plays then cover the last 14 days.
+        const earlier = new Set(this.db.prepare(`SELECT DISTINCT COALESCE(i.series_id, p.item_id) AS k FROM stat_plays p JOIN stat_items i ON i.item_id = p.item_id
+            WHERE i.type = 'Episode' AND p.watched_ms >= ? AND p.started_at < ?`).all(MIN_WATCH_MS, start).map(r => r.k));
+        const epRows = rows.filter(r => r.episode), startedSeries = [...new Set(epRows.map(r => r.key))].filter(k => !earlier.has(k));
+        const recent = new Set(epRows.filter(r => r.startedAt >= this.now() - 14 * DAY).map(r => r.key));
         const reasons = new Map(), decades = new Map(), audio = new Map(), tc = rows.filter(r => r.reasons.length);
         for (const r of tc) for (const x of new Set(r.reasons)) add(reasons, x, 1);
         for (const r of rows) { if (r.year) add(decades, `${Math.floor(r.year / 10) * 10}s`, 1); if (r.audio) add(audio, r.audio, 1); }
@@ -129,8 +156,8 @@ export class StatsQueries {
 
     viewer(userId, range) {
         const { start } = this.window(range);
-        if (!this.db.prepare('SELECT 1 FROM stat_plays WHERE user_id = ? LIMIT 1').get(userId)) return null;
-        const rows = this.plays(start, Infinity, userId), total = sum(this.plays(start));
+        if (!this.db.prepare('SELECT 1 FROM stat_plays WHERE user_id = ? AND watched_ms >= ? LIMIT 1').get(userId, MIN_WATCH_MS)) return null;
+        const rows = this.plays(start, Infinity, userId), total = this.watchSum(start);
         const heatmap = Array.from({ length: 7 }, () => Array(8).fill(0)), devices = new Map();
         for (const r of rows) { const d = new Date(r.startedAt); heatmap[(d.getDay() + 6) % 7][Math.floor(d.getHours() / 3)] += r.watchMs; if (r.device) add(devices, r.device, r.watchMs); }
         const name = rows.at(-1)?.userName ?? this.db.prepare('SELECT user_name FROM stat_plays WHERE user_id = ? ORDER BY started_at DESC LIMIT 1').get(userId).user_name;
