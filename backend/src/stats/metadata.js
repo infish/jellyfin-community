@@ -1,0 +1,65 @@
+const DAY = 86_400_000, BATCH = 50, PAGE = 500, ROLES = new Set(['Actor', 'Director', 'Writer']);
+const ITEM_FIELDS = 'Genres,People,Studios,MediaSources,MediaStreams,DateCreated,ProductionYear';
+
+const sizeOf = it => { const s = (it.MediaSources ?? []).filter(m => Number.isFinite(m.Size)); return s.length ? s.reduce((a, m) => a + m.Size, 0) : null; };
+const added = it => { const t = Date.parse(it.DateCreated); return Number.isNaN(t) ? null : t; };
+
+export class StatsMetadata {
+    constructor({ stats, json, jellyfinUrl, apiKey, now = Date.now }) {
+        this.stats = stats; this.json = json; this.url = jellyfinUrl; this.apiKey = apiKey; this.now = now; this.pending = new Set();
+    }
+
+    queue(itemId) { if (itemId) this.pending.add(String(itemId)); }
+
+    headers() {
+        return { Authorization: `MediaBrowser Client="Jellyfin Community", Device="Analytics", DeviceId="community-analytics", Version="0.1.0", Token="${String(this.apiKey()).replace(/["\\]/g, '')}"` };
+    }
+
+    map(it) {
+        const video = (it.MediaStreams ?? it.MediaSources?.[0]?.MediaStreams ?? []).find(s => s.Type === 'Video');
+        const item = {
+            itemId: it.Id, type: it.Type ?? null, name: it.Name ?? null, seriesId: it.SeriesId ?? null, seriesName: it.SeriesName ?? null,
+            season: it.ParentIndexNumber ?? null, episode: it.IndexNumber ?? null, year: it.ProductionYear ?? null,
+            runtimeMs: Number.isFinite(it.RunTimeTicks) ? Math.round(it.RunTimeTicks / 10000) : null, dateAdded: added(it), sizeBytes: sizeOf(it),
+            videoHeight: video?.Height ?? null, videoCodec: video?.Codec ?? null, studios: (it.Studios ?? []).map(s => s.Name).filter(Boolean), fetchedAt: this.now(),
+        };
+        let actors = 0;
+        const people = [];
+        for (const p of it.People ?? []) {
+            if (!ROLES.has(p.Type) || !p.Id) continue;
+            if (p.Type === 'Actor' && actors++ >= 15) continue;
+            people.push({ id: p.Id, name: p.Name ?? null, role: p.Type });
+        }
+        return [item, (it.Genres ?? []).filter(g => typeof g === 'string'), people];
+    }
+
+    async flush() {
+        if (!this.apiKey()) return;
+        const now = this.now(), ids = [];
+        for (const id of this.pending) {
+            const at = this.stats.itemFetchedAt(id);
+            if (at != null && now - at < DAY) this.pending.delete(id);
+            else if (ids.length < BATCH) ids.push(id);
+        }
+        if (!ids.length) return;
+        try {
+            const data = await this.json(`${this.url}/Items?Ids=${ids.join(',')}&Fields=${ITEM_FIELDS}&EnableImages=false`, { headers: this.headers() });
+            for (const it of data?.Items ?? []) if (it?.Id) this.stats.upsertItem(...this.map(it));
+        } catch { return; }
+        for (const id of ids) this.pending.delete(id);
+    }
+
+    async refreshLibrary() {
+        if (!this.apiKey()) return;
+        const rows = [];
+        try {
+            for (let start = 0; ; start += PAGE) {
+                const data = await this.json(`${this.url}/Items?Recursive=true&IncludeItemTypes=Movie,Episode&Fields=DateCreated,MediaSources&EnableImages=false&StartIndex=${start}&Limit=${PAGE}`, { headers: this.headers() });
+                const items = data?.Items ?? [];
+                for (const it of items) rows.push({ itemId: it.Id, type: it.Type ?? null, name: it.Name ?? null, seriesId: it.SeriesId ?? null, dateAdded: added(it), sizeBytes: sizeOf(it) });
+                if (items.length < PAGE) break;
+            }
+        } catch { return; }
+        this.stats.replaceLibrary(rows);
+    }
+}
