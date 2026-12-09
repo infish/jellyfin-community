@@ -3,6 +3,127 @@ Subject: [PATCH] Add household community interface
 
 Include shared homepage ordering, per-user resume removal and media reports
 with two-way report tickets.
+---
+ package-lock.json                             | 2912 ++++++++++-------
+ package.json                                  |   13 +-
+ src/apps/legacy/controllers/analytics.html    |    4 +
+ src/apps/legacy/controllers/analytics.js      |   79 +
+ src/apps/legacy/controllers/community.html    |   19 +
+ src/apps/legacy/controllers/community.js      |  131 +
+ src/apps/legacy/controllers/hometab.js        |   24 +
+ .../legacy/controllers/itemDetails/index.html |    6 +
+ .../legacy/controllers/itemDetails/index.js   |    9 +
+ src/apps/legacy/controllers/mediareports.html |   18 +
+ src/apps/legacy/controllers/mediareports.js   |   10 +
+ src/apps/legacy/controllers/myreports.html    |    7 +
+ src/apps/legacy/controllers/myreports.js      |   10 +
+ .../controllers/playback/video/index.js       |   20 +-
+ src/apps/legacy/controllers/requestmedia.html |   14 +
+ src/apps/legacy/controllers/requestmedia.js   |  154 +
+ .../playback/utils/volumeWheel.test.ts        |   61 +
+ .../features/playback/utils/volumeWheel.ts    |   26 +
+ src/apps/legacy/routes/legacyRoutes/user.ts   |   37 +-
+ .../AppToolbar/userViews/UserViewNav.tsx      |   34 +
+ .../components/drawers/MainDrawerContent.tsx  |   57 +
+ src/apps/modern/routes/legacyRoutes/user.ts   |   37 +-
+ src/assets/img/tmdb-logo.svg                  |  Bin 0 -> 2065 bytes
+ src/components/homesections/homesections.js   |    4 +
+ src/components/itemContextMenu.js             |   18 +
+ src/components/itemContextMenu.resume.test.ts |   52 +
+ src/components/removeFromContinueWatching.ts  |   27 +
+ src/scripts/community/analytics.js            |  412 +++
+ src/scripts/community/analytics.scss          |   95 +
+ src/scripts/community/analytics.test.ts       |  124 +
+ src/scripts/community/api.js                  |   77 +
+ src/scripts/community/chat.js                 |  266 ++
+ src/scripts/community/chat.test.ts            |   70 +
+ src/scripts/community/clientCompatibility.js  |    5 +
+ .../community/clientCompatibility.test.ts     |   37 +
+ src/scripts/community/community.scss          |  206 ++
+ src/scripts/community/emojiDisplay.js         |   30 +
+ src/scripts/community/emojiDisplay.test.ts    |   13 +
+ src/scripts/community/emojiPicker.js          |   83 +
+ src/scripts/community/emojiPicker.test.ts     |   29 +
+ src/scripts/community/holdAdvance.js          |   28 +
+ src/scripts/community/holdAdvance.test.ts     |   29 +
+ src/scripts/community/homeOrder.js            |   18 +
+ src/scripts/community/homeOrder.test.ts       |   31 +
+ src/scripts/community/legacyWebos.test.ts     |   35 +
+ src/scripts/community/mediaReportDialog.js    |  171 +
+ .../community/mediaReportDialog.test.ts       |   62 +
+ src/scripts/community/mediaReports.scss       |  147 +
+ src/scripts/community/online.js               |  142 +
+ src/scripts/community/online.test.ts          |   72 +
+ src/scripts/community/playbackPosition.js     |   35 +
+ .../community/playbackPosition.test.ts        |   31 +
+ src/scripts/community/presence.js             |  115 +
+ src/scripts/community/presence.test.ts        |   25 +
+ src/scripts/community/preview.js              |  196 ++
+ src/scripts/community/preview.test.ts         |   19 +
+ src/scripts/community/reportTickets.js        |  294 ++
+ src/scripts/community/reportTickets.test.ts   |   82 +
+ src/scripts/community/reportsSummary.js       |   55 +
+ src/scripts/community/requestBoard.js         |   87 +
+ src/scripts/community/requestBoard.test.ts    |   79 +
+ src/scripts/community/socialWidgets.js        |  104 +
+ src/scripts/community/socialWidgets.test.ts   |    9 +
+ src/scripts/community/useReportsSummary.ts    |   18 +
+ src/scripts/libraryMenu.js                    |   20 +
+ src/strings/cs.json                           |    4 +-
+ src/strings/en-us.json                        |    4 +-
+ 67 files changed, 5943 insertions(+), 1199 deletions(-)
+ create mode 100644 src/apps/legacy/controllers/analytics.html
+ create mode 100644 src/apps/legacy/controllers/analytics.js
+ create mode 100644 src/apps/legacy/controllers/community.html
+ create mode 100644 src/apps/legacy/controllers/community.js
+ create mode 100644 src/apps/legacy/controllers/mediareports.html
+ create mode 100644 src/apps/legacy/controllers/mediareports.js
+ create mode 100644 src/apps/legacy/controllers/myreports.html
+ create mode 100644 src/apps/legacy/controllers/myreports.js
+ create mode 100644 src/apps/legacy/controllers/requestmedia.html
+ create mode 100644 src/apps/legacy/controllers/requestmedia.js
+ create mode 100644 src/apps/legacy/features/playback/utils/volumeWheel.test.ts
+ create mode 100644 src/apps/legacy/features/playback/utils/volumeWheel.ts
+ create mode 100644 src/assets/img/tmdb-logo.svg
+ create mode 100644 src/components/itemContextMenu.resume.test.ts
+ create mode 100644 src/components/removeFromContinueWatching.ts
+ create mode 100644 src/scripts/community/analytics.js
+ create mode 100644 src/scripts/community/analytics.scss
+ create mode 100644 src/scripts/community/analytics.test.ts
+ create mode 100644 src/scripts/community/api.js
+ create mode 100644 src/scripts/community/chat.js
+ create mode 100644 src/scripts/community/chat.test.ts
+ create mode 100644 src/scripts/community/clientCompatibility.js
+ create mode 100644 src/scripts/community/clientCompatibility.test.ts
+ create mode 100644 src/scripts/community/community.scss
+ create mode 100644 src/scripts/community/emojiDisplay.js
+ create mode 100644 src/scripts/community/emojiDisplay.test.ts
+ create mode 100644 src/scripts/community/emojiPicker.js
+ create mode 100644 src/scripts/community/emojiPicker.test.ts
+ create mode 100644 src/scripts/community/holdAdvance.js
+ create mode 100644 src/scripts/community/holdAdvance.test.ts
+ create mode 100644 src/scripts/community/homeOrder.js
+ create mode 100644 src/scripts/community/homeOrder.test.ts
+ create mode 100644 src/scripts/community/legacyWebos.test.ts
+ create mode 100644 src/scripts/community/mediaReportDialog.js
+ create mode 100644 src/scripts/community/mediaReportDialog.test.ts
+ create mode 100644 src/scripts/community/mediaReports.scss
+ create mode 100644 src/scripts/community/online.js
+ create mode 100644 src/scripts/community/online.test.ts
+ create mode 100644 src/scripts/community/playbackPosition.js
+ create mode 100644 src/scripts/community/playbackPosition.test.ts
+ create mode 100644 src/scripts/community/presence.js
+ create mode 100644 src/scripts/community/presence.test.ts
+ create mode 100644 src/scripts/community/preview.js
+ create mode 100644 src/scripts/community/preview.test.ts
+ create mode 100644 src/scripts/community/reportTickets.js
+ create mode 100644 src/scripts/community/reportTickets.test.ts
+ create mode 100644 src/scripts/community/reportsSummary.js
+ create mode 100644 src/scripts/community/requestBoard.js
+ create mode 100644 src/scripts/community/requestBoard.test.ts
+ create mode 100644 src/scripts/community/socialWidgets.js
+ create mode 100644 src/scripts/community/socialWidgets.test.ts
+ create mode 100644 src/scripts/community/useReportsSummary.ts
 
 diff --git a/package-lock.json b/package-lock.json
 index c8a45f35919114afa24cf4e7ebb2aade1b621e49..1784af4e77774c97e7de30777b8b49fa7f43539f 100644
@@ -5064,10 +5185,10 @@ index 0000000000000000000000000000000000000000..dffb35487adc544edba6b363b7f798d4
 +</div>
 diff --git a/src/apps/legacy/controllers/analytics.js b/src/apps/legacy/controllers/analytics.js
 new file mode 100644
-index 0000000000000000000000000000000000000000..dc322a9dec3f8b31c17bb33d2ab519bf7782ee65
+index 0000000000000000000000000000000000000000..a78ffabcbcfd11bab1c8e958d9e3c274a36eed43
 --- /dev/null
 +++ b/src/apps/legacy/controllers/analytics.js
-@@ -0,0 +1,75 @@
+@@ -0,0 +1,79 @@
 +import { ServerConnections } from 'lib/jellyfin-apiclient';
 +import { communityFetch } from 'scripts/community/api';
 +import { renderError, renderOverview, renderTitle, renderViewer } from 'scripts/community/analytics';
@@ -5124,12 +5245,16 @@ index 0000000000000000000000000000000000000000..dc322a9dec3f8b31c17bb33d2ab519bf
 +            } else if (viewer) {
 +                node = renderViewer({ data: await communityFetch(`${STATS}/viewers/${encodeURIComponent(viewer)}?range=${range}`), range, viewerId: viewer });
 +            } else {
++                let insightsError = null;
 +                const [overview, insights, state] = await Promise.all([
 +                    communityFetch(`${STATS}/overview?range=${range}`),
-+                    communityFetch(`${STATS}/insights?range=${range}`).catch(() => null),
++                    communityFetch(`${STATS}/insights?range=${range}`).catch(error => {
++                        insightsError = error?.message || 'request failed';
++                        return null;
++                    }),
 +                    communityFetch(`${STATS}/status`).catch(() => null)
 +                ]);
-+                node = renderOverview({ overview, insights: overview.setupNeeded ? null : insights, range, since: state?.since });
++                node = renderOverview({ overview, insights: overview.setupNeeded ? null : insights, insightsError: overview.setupNeeded ? null : insightsError, range, since: state?.since });
 +            }
 +            if (revision !== this.revision) return;
 +            content.textContent = '';
@@ -6295,10 +6420,10 @@ index 0000000000000000000000000000000000000000..dbb265851ed9863497ef5e8a2aaceeb4
 +}
 diff --git a/src/scripts/community/analytics.js b/src/scripts/community/analytics.js
 new file mode 100644
-index 0000000000000000000000000000000000000000..beed74d683d6fe6cf38c237fbcd372d6c7b0299d
+index 0000000000000000000000000000000000000000..6d94c96c18b726df06e7bee9d5a34ec51959c3f6
 --- /dev/null
 +++ b/src/scripts/community/analytics.js
-@@ -0,0 +1,401 @@
+@@ -0,0 +1,412 @@
 +// Pure render helpers for the admin Analytics page. Everything is built with DOM nodes and textContent.
 +
 +const HOUR = 3600000;
@@ -6522,8 +6647,16 @@ index 0000000000000000000000000000000000000000..beed74d683d6fe6cf38c237fbcd372d6
 +    ]);
 +}
 +
-+/** @param {{ overview: any, insights?: any, range?: string, since?: number | null }} options */
-+export function renderOverview({ overview, insights, range = '30d', since }) {
++const STALE_POLL_MS = 5 * 60000;
++
++function healthWarning(health, now) {
++    if (!health || (health.lastPollAt != null && now - health.lastPollAt <= STALE_POLL_MS)) return null;
++    const reason = health.lastError?.message;
++    return el('div', 'analyticsWarning', reason ? `Stats collection isn't working: ${reason}` : 'Stats collection isn\'t working.');
++}
++
++/** @param {{ overview: any, insights?: any, insightsError?: string | null, range?: string, since?: number | null, now?: number }} options */
++export function renderOverview({ overview, insights, insightsError, range = '30d', since, now = Date.now() }) {
 +    const root = el('div', 'analyticsView');
 +    if (overview.setupNeeded) {
 +        root.append(pageHeader('Analytics', 'Admin only', range, {}), message('Analytics needs the Jellyfin library key before it can count plays. Connect the library key on the Requests page.', [
@@ -6534,6 +6667,8 @@ index 0000000000000000000000000000000000000000..beed74d683d6fe6cf38c237fbcd372d6
 +    const { totals } = overview;
 +    const subtitle = `Admin only · counting since ${since ? new Date(since).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : 'stats were switched on'}`;
 +    root.append(pageHeader('Analytics', subtitle, range, {}));
++    const warning = healthWarning(overview.health, now);
++    if (warning) root.append(warning);
 +    if (!totals.plays) {
 +        root.append(message('Stats start counting from now. Plays appear here once someone has watched at least 2 minutes.'));
 +        return root;
@@ -6601,6 +6736,7 @@ index 0000000000000000000000000000000000000000..beed74d683d6fe6cf38c237fbcd372d6
 +        ])
 +    ]));
 +    if (insights) root.append(insightsSection(insights));
++    else if (insightsError) root.append(message(`Insights unavailable: ${insightsError}`));
 +    return root;
 +}
 +
@@ -6702,10 +6838,10 @@ index 0000000000000000000000000000000000000000..beed74d683d6fe6cf38c237fbcd372d6
 +}
 diff --git a/src/scripts/community/analytics.scss b/src/scripts/community/analytics.scss
 new file mode 100644
-index 0000000000000000000000000000000000000000..ba6415590fd7de545e2567d6f5cead81057496f1
+index 0000000000000000000000000000000000000000..78cde0c5a7db62be2f0501c0f3820527eb3685c9
 --- /dev/null
 +++ b/src/scripts/community/analytics.scss
-@@ -0,0 +1,94 @@
+@@ -0,0 +1,95 @@
 +.analyticsPage { --analytics-accent: var(--theme-primary-color, #00a4dc); --analytics-series: #aa5cc3; --analytics-card: #ffffff0f; --analytics-line: #ffffff26; }
 +.analyticsView { display: flex; flex-direction: column; gap: 1.5em; }
 +.analyticsHeader { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1em; }
@@ -6733,6 +6869,7 @@ index 0000000000000000000000000000000000000000..ba6415590fd7de545e2567d6f5cead81
 +.analyticsRange[aria-current="true"] { background: var(--analytics-accent); border-color: var(--analytics-accent); color: #06222d; font-weight: 600; }
 +.analyticsMessage { padding: 1.5em; border-radius: 0.75em; background: var(--analytics-card); }
 +.analyticsMessage p { margin: 0 0 0.75em; }
++.analyticsWarning { margin-bottom: 1em; padding: 0.75em 1em; border-radius: 0.5em; background: rgba(224, 85, 85, 0.18); border: 1px solid rgba(224, 85, 85, 0.6); }
 +.analyticsStatus[hidden] { display: none; }
 +.analyticsGrid { display: grid; gap: 1em; }
 +.analyticsGridStats { grid-template-columns: repeat(auto-fit, minmax(13em, 1fr)); }
@@ -6802,10 +6939,10 @@ index 0000000000000000000000000000000000000000..ba6415590fd7de545e2567d6f5cead81
 +.analyticsHeat3 { background: var(--analytics-accent); }
 diff --git a/src/scripts/community/analytics.test.ts b/src/scripts/community/analytics.test.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..7ba032c2674f34522d522aec95ed9676b0f7de4b
+index 0000000000000000000000000000000000000000..f8246579a096fce63bb787467077bb485b1832b5
 --- /dev/null
 +++ b/src/scripts/community/analytics.test.ts
-@@ -0,0 +1,105 @@
+@@ -0,0 +1,124 @@
 +import { describe, expect, test } from 'vitest';
 +
 +import { barWidths, formatHours, rangeLabel, renderOverview, renderTitle, renderViewer } from './analytics';
@@ -6855,6 +6992,25 @@ index 0000000000000000000000000000000000000000..7ba032c2674f34522d522aec95ed9676
 +        expect(el.textContent).toContain('library key');
 +        expect(el.querySelector('a[href="#/request-media"]')).not.toBeNull();
 +        expect(el.querySelector('.analyticsStat')).toBeNull();
++    });
++
++    test('shows a warning banner when the key is set and collection is stale or missing', () => {
++        const now = 10_000_000;
++        const banner = (health: unknown) => renderOverview({ overview: overview({ health }), range: '30d', now }).querySelector('.analyticsWarning');
++        expect(banner({ lastPollAt: null, lastError: { message: 'Jellyfin refused the key', at: now }, lastLibraryRefreshAt: null })?.textContent)
++            .toBe('Stats collection isn\'t working: Jellyfin refused the key');
++        expect(banner({ lastPollAt: now - 6 * 60000, lastError: null, lastLibraryRefreshAt: null })?.textContent).toBe('Stats collection isn\'t working.');
++        expect(banner({ lastPollAt: now - 4 * 60000, lastError: null, lastLibraryRefreshAt: null })).toBeNull();
++        expect(banner(undefined)).toBeNull();
++        const setup = renderOverview({ overview: overview({ setupNeeded: true, health: { lastPollAt: null, lastError: null, lastLibraryRefreshAt: null } }), range: '30d', now });
++        expect(setup.querySelector('.analyticsWarning')).toBeNull();
++    });
++
++    test('shows an insights-unavailable note instead of the section when insights failed', () => {
++        const base = overview({ totals: { ...totals, plays: 1, watchMs: 3600000 } });
++        const failed = renderOverview({ overview: base, insightsError: 'Server error', range: '30d' });
++        expect(failed.textContent).toContain('Insights unavailable: Server error');
++        expect(failed.textContent).not.toContain('Library and server insights');
 +    });
 +
 +    test('renders empty-state when totals.plays is 0', () => {
@@ -9927,3 +10083,6 @@ index 596b96f708af831178fc746da0e125300eaa9980..8f31f3c788b4462d7c26b86aa158ba90
 +    "RemoveFromContinueWatching": "Remove from Continue Watching",
 +    "RemovedFromContinueWatching": "Removed from Continue Watching"
  }
+-- 
+2.43.0
+
