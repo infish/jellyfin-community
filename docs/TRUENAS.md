@@ -71,3 +71,9 @@ Proxy Manager destination throughout the cutover.
 
 Community data persists independently of container replacement. Back up Seerr
 separately if it is later enabled. Never put API keys in a public YAML file.
+
+## Time zone
+
+The community service sets `TZ` (the template uses `Europe/Prague`). Playback
+analytics group plays into days using this zone, so set it to the household's.
+See [playback analytics](ANALYTICS.md).

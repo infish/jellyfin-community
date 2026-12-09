@@ -25,6 +25,8 @@ export const config = {
     requestBoardEnabled: flag('REQUEST_BOARD_ENABLED', true),
     jellyfinLibraryApiKey: process.env.JELLYFIN_LIBRARY_API_KEY || '',
     requestSyncIntervalMs: 300_000,
+    statsEnabled: flag('STATS_ENABLED', true),
+    statsPollIntervalMs: 10_000,
     tmdbReadToken: process.env.TMDB_READ_TOKEN || '',
     liveCompatibilityVerified: flag('LIVE_COMPAT_VERIFIED', false),
     mockUpstreams: flag('MOCK_UPSTREAMS', false),

@@ -7,6 +7,7 @@ import { Upstreams } from './upstreams.js';
 import { registerSocial } from './social.js';
 import { registerRequestBoard } from './requestBoard.js';
 import { registerMediaReports } from './mediaReports.js';
+import { registerStats } from './stats/routes.js';
 
 const cleanText = value => typeof value === 'string' ? value.trim() : '';
 const codePoints = value => [...value].length;
@@ -51,6 +52,7 @@ export function buildServer(overrides = {}) {
     const requireDiscovery = user => { requireFeature(config.requestsEnabled && (config.mockUpstreams || config.liveCompatibilityVerified), 'Requests'); if (!upstreams.isDiscoveryEligible(user)) throw Object.assign(new Error('External discovery is unavailable for this account'), { statusCode: 403 }); };
     registerSocial(app, store, upstreams, config);
     registerRequestBoard(app, store, upstreams, config);
+    registerStats(app, store, upstreams, config);
     registerMediaReports(app, store, upstreams);
 
     app.put('/api/community/presence/heartbeat', async request => {

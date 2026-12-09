@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
 import { Social } from './social.js';
+import { StatsStore } from './stats/statsStore.js';
 
 export class Store {
     constructor(path, now = () => Date.now()) {
@@ -9,6 +10,7 @@ export class Store {
         this.db.exec('PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');
         this.migrate();
         this.social = new Social(this);
+        this.stats = new StatsStore(this.db, this.now);
     }
 
     migrate() {
