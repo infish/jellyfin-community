@@ -1,0 +1,142 @@
+const MIN_WATCH_MS = 120000, DAY = 86400000, RANGES = ['7d', '30d', 'year', 'all'];
+const sum = (rows, f = r => r.watchMs) => rows.reduce((a, r) => a + f(r), 0);
+const pct = (n, d) => d ? Math.round(100 * n / d) : 0;
+const dayKey = t => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const weekKey = t => { const d = new Date(t); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return dayKey(d.getTime()); };
+const byDesc = (a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0]));
+const rank = (map, n = Infinity) => [...map].sort(byDesc).slice(0, n);
+const add = (m, k, v) => m.set(k, (m.get(k) ?? 0) + v);
+const share = (map, total, key) => rank(map).map(([k, v]) => ({ [key]: k, pct: pct(v, total) }));
+const group = (rows, f) => { const m = new Map(); for (const r of rows) { const k = f(r); if (!m.has(k)) m.set(k, []); m.get(k).push(r); } return m; };
+const tot = m => [...m.values()].reduce((a, b) => a + b, 0);
+const distinct = (rows, f) => new Set(rows.map(f)).size;
+
+export class StatsQueries {
+    constructor(db, now = Date.now) { this.db = db; this.now = now; }
+
+    window(range) {
+        if (!RANGES.includes(range)) throw Object.assign(new Error('Invalid range'), { statusCode: 400 });
+        const now = this.now();
+        const start = range === '7d' ? now - 7 * DAY : range === '30d' ? now - 30 * DAY : range === 'year' ? new Date(new Date(now).getFullYear(), 0, 1).getTime() : 0;
+        return { now, start };
+    }
+
+    // Counted plays started in [from, to), joined with item metadata, normalised for aggregation.
+    plays(from, to = Infinity, userId = null) {
+        const rows = this.db.prepare(`SELECT p.*, i.type, i.name AS iname, i.series_id, i.series_name, i.year, i.video_height AS iheight
+            FROM stat_plays p LEFT JOIN stat_items i ON i.item_id = p.item_id
+            WHERE p.started_at >= ? AND p.started_at < ? AND p.watched_ms >= ? AND (? IS NULL OR p.user_id = ?) ORDER BY p.started_at, p.id`)
+            .all(from, Number.isFinite(to) ? to : Number.MAX_SAFE_INTEGER, MIN_WATCH_MS, userId, userId);
+        const genres = group(this.db.prepare('SELECT item_id, genre FROM stat_item_genres').all(), r => r.item_id);
+        return rows.map(r => {
+            const episode = r.type === 'Episode', rt = r.runtime_ms || 0;
+            return { id: r.id, userId: r.user_id, userName: r.user_name, itemId: r.item_id, key: episode && r.series_id ? r.series_id : r.item_id,
+                title: episode ? (r.series_name ?? r.iname ?? 'Unknown title') : (r.iname ?? 'Unknown title'), type: r.type ? (episode ? 'Series' : r.type) : null,
+                episode, startedAt: r.started_at, endAt: r.ended_at ?? r.last_seen_at, watchMs: r.watched_ms, progress: rt ? Math.min(1, r.max_position_ms / rt) : 0,
+                finished: rt > 0 && r.max_position_ms >= 0.9 * rt, method: r.play_method, reasons: JSON.parse(r.transcode_reasons || '[]'),
+                height: r.video_height ?? r.iheight ?? null, audio: r.audio_language, subtitle: r.subtitle_language, device: r.device, year: r.year,
+                genres: (genres.get(r.item_id) ?? []).map(g => g.genre) };
+        });
+    }
+
+    previousWatchMs(range) {
+        const { now, start } = this.window(range);
+        return range === 'all' ? null : sum(this.plays(start - (now - start), start));
+    }
+
+    genreMs(rows) { const m = new Map(); for (const r of rows) for (const g of r.genres) add(m, g, r.watchMs); return m; }
+    topGenre(rows) { return rank(this.genreMs(rows), 1)[0]?.[0] ?? null; }
+
+    people(role, rows, n) {
+        const people = group(this.db.prepare('SELECT item_id, name FROM stat_item_people WHERE role = ?').all(role), r => r.item_id);
+        const ms = new Map(), titles = new Map();
+        for (const r of rows) for (const p of new Set((people.get(r.itemId) ?? []).map(x => x.name).filter(Boolean))) {
+            add(ms, p, r.watchMs); (titles.get(p) ?? titles.set(p, new Set()).get(p)).add(r.key);
+        }
+        return rank(ms, n).map(([name, watchMs]) => ({ name, watchMs, titles: titles.get(name).size }));
+    }
+
+    overview(range) {
+        const { start } = this.window(range), rows = this.plays(start);
+        const days = new Map();
+        for (const r of rows) { const d = days.get(dayKey(r.startedAt)) ?? days.set(dayKey(r.startedAt), { movieMs: 0, seriesMs: 0 }).get(dayKey(r.startedAt)); d[r.episode ? 'seriesMs' : 'movieMs'] += r.watchMs; }
+        const viewers = [...group(rows, r => r.userId)].map(([userId, rs]) => ({ userId, name: rs.at(-1).userName, watchMs: sum(rs), plays: rs.length, topGenre: this.topGenre(rs) }));
+        const titles = [...group(rows, r => r.key)].map(([itemId, rs]) => ({ itemId, name: rs.at(-1).title, type: rs.at(-1).type, plays: rs.length, watchMs: sum(rs),
+            viewers: distinct(rs, r => r.userId), finishedPct: pct(rs.filter(r => r.finished).length, rs.length) }));
+        const resolution = { '4K': 0, '1080p': 0, '720p': 0, SD: 0 }, playMethod = { DirectPlay: 0, DirectStream: 0, Transcode: 0 }, devices = new Map();
+        for (const r of rows) {
+            if (r.height != null) resolution[r.height >= 2000 ? '4K' : r.height >= 1000 ? '1080p' : r.height >= 700 ? '720p' : 'SD'] += r.watchMs;
+            if (r.method in playMethod) playMethod[r.method] += r.watchMs;
+            if (r.device) add(devices, r.device, r.watchMs);
+        }
+        return {
+            totals: { watchMs: sum(rows), plays: rows.length, activeViewers: viewers.length, titles: titles.length, movies: rows.filter(r => !r.episode).length, episodes: rows.filter(r => r.episode).length },
+            previousWatchMs: this.previousWatchMs(range),
+            perDay: [...days].sort(([a], [b]) => a.localeCompare(b)).map(([day, v]) => ({ day, ...v })),
+            viewers: viewers.sort((a, b) => b.watchMs - a.watchMs || a.name?.localeCompare(b.name)),
+            titles: titles.sort((a, b) => b.watchMs - a.watchMs || a.name.localeCompare(b.name)).slice(0, 20),
+            genres: rank(this.genreMs(rows)).map(([genre, watchMs]) => ({ genre, watchMs })),
+            actors: this.people('Actor', rows, 10), directors: this.people('Director', rows, 10), resolution, playMethod,
+            devices: rank(devices).map(([device, watchMs]) => ({ device, watchMs })),
+        };
+    }
+
+    insights(range) {
+        const { now, start } = this.window(range), rows = this.plays(start), all = this.plays(0);
+        const lib = this.db.prepare('SELECT item_id, name, date_added, size_bytes FROM stat_library').all(), seen = new Set(all.map(r => r.itemId));
+        const never = lib.filter(l => !seen.has(l.item_id)), added = lib.filter(l => l.date_added != null && l.date_added >= start);
+        const givenUp = [...group(rows, r => r.key)].filter(([, rs]) => distinct(rs, r => r.userId) >= 2 && rs.every(r => r.progress <= 0.3)).map(([itemId, rs]) => ({ itemId, name: rs.at(-1).title }));
+        const firstSeen = new Map(); for (const r of all.filter(r => r.episode)) if (!firstSeen.has(r.key)) firstSeen.set(r.key, r.startedAt);
+        const startedSeries = [...firstSeen].filter(([, t]) => t >= start).map(([k]) => k);
+        const recent = new Set(all.filter(r => r.episode && r.startedAt >= now - 14 * DAY).map(r => r.key));
+        const reasons = new Map(), decades = new Map(), audio = new Map(), tc = rows.filter(r => r.reasons.length);
+        for (const r of tc) for (const x of new Set(r.reasons)) add(reasons, x, 1);
+        for (const r of rows) { if (r.year) add(decades, `${Math.floor(r.year / 10) * 10}s`, 1); if (r.audio) add(audio, r.audio, 1); }
+        return {
+            neverWatched: { count: never.length, total: lib.length, biggest: never.sort((a, b) => (b.size_bytes ?? 0) - (a.size_bytes ?? 0)).slice(0, 5).map(l => ({ name: l.name, sizeBytes: l.size_bytes })) },
+            givenUp, newAdditionsWatchedPct: pct(added.filter(l => seen.has(l.item_id)).length, added.length),
+            seriesFollowing: { started: startedSeries.length, continuing: startedSeries.filter(k => recent.has(k)).length },
+            peak: this.peak(rows), transcodeReasons: share(reasons, tc.length, 'reason'), decades: share(decades, tot(decades), 'decade'),
+            audioLanguages: share(audio, tot(audio), 'lang'), subtitlesOnPct: pct(rows.filter(r => r.subtitle).length, rows.length),
+        };
+    }
+
+    peak(rows) {
+        const ev = rows.flatMap(r => [[r.startedAt, 1, r], [Math.max(r.endAt, r.startedAt), -1, r]]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+        const live = new Set(); let best = { streams: 0, at: null, transcoding: 0 };
+        for (const [t, d, r] of ev) {
+            if (d < 0) { live.delete(r); continue; }
+            live.add(r);
+            if (live.size > best.streams) best = { streams: live.size, at: t, transcoding: [...live].filter(x => x.method === 'Transcode').length };
+        }
+        return best;
+    }
+
+    title(itemId, range) {
+        const { start } = this.window(range), rows = this.plays(start).filter(r => r.key === itemId || r.itemId === itemId);
+        const row = this.db.prepare('SELECT * FROM stat_items WHERE item_id = ?').get(itemId);
+        const ep = this.db.prepare('SELECT series_name FROM stat_items WHERE series_id = ? LIMIT 1').get(itemId);
+        if (!row && !ep && !rows.length) return null;
+        const item = row ? { itemId, type: row.type, name: row.name, year: row.year, seriesName: row.series_name, genres: this.db.prepare('SELECT genre FROM stat_item_genres WHERE item_id = ? ORDER BY genre').all(itemId).map(g => g.genre) }
+            : { itemId, type: 'Series', name: ep?.series_name ?? rows.at(-1)?.title ?? 'Unknown title', year: null, seriesName: null, genres: [] };
+        const dropoff = Array.from({ length: 20 }, (_, k) => pct(rows.filter(r => r.progress >= (k + 1) * 0.05 - 1e-9).length, rows.length));
+        const who = [...group(rows, r => r.userId)].map(([, rs]) => { const last = rs.at(-1); return { name: last.userName, lastAt: last.startedAt, progressPct: Math.round(100 * Math.max(...rs.map(r => r.progress))),
+            finishedCount: rs.filter(r => r.finished).length, device: last.device }; }).sort((a, b) => b.lastAt - a.lastAt);
+        const weeks = new Map(); for (const r of rows) add(weeks, weekKey(r.startedAt), 1);
+        return { item, plays: rows.length, viewers: distinct(rows, r => r.userId), watchMs: sum(rows), finishedPct: pct(rows.filter(r => r.finished).length, rows.length), dropoff, who,
+            perWeek: [...weeks].sort(([a], [b]) => a.localeCompare(b)).map(([week, plays]) => ({ week, plays })) };
+    }
+
+    viewer(userId, range) {
+        const { start } = this.window(range);
+        if (!this.db.prepare('SELECT 1 FROM stat_plays WHERE user_id = ? LIMIT 1').get(userId)) return null;
+        const rows = this.plays(start, Infinity, userId), total = sum(this.plays(start));
+        const heatmap = Array.from({ length: 7 }, () => Array(8).fill(0)), devices = new Map();
+        for (const r of rows) { const d = new Date(r.startedAt); heatmap[(d.getDay() + 6) % 7][Math.floor(d.getHours() / 3)] += r.watchMs; if (r.device) add(devices, r.device, r.watchMs); }
+        const name = rows.at(-1)?.userName ?? this.db.prepare('SELECT user_name FROM stat_plays WHERE user_id = ? ORDER BY started_at DESC LIMIT 1').get(userId).user_name;
+        const titles = [...group(rows, r => r.key)].map(([itemId, rs]) => ({ itemId, name: rs.at(-1).title, watchMs: sum(rs), genre: this.topGenre(rs) }))
+            .sort((a, b) => b.watchMs - a.watchMs || a.name.localeCompare(b.name)).slice(0, 10);
+        return { name, watchMs: sum(rows), sharePct: pct(sum(rows), total), plays: rows.length, movies: rows.filter(r => !r.episode).length, episodes: rows.filter(r => r.episode).length,
+            topGenre: this.topGenre(rows), heatmap, titles, devices: rank(devices).map(([device, ms]) => ({ device, pct: pct(ms, sum(rows)) })) };
+    }
+}
