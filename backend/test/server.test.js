@@ -7,7 +7,7 @@ import { Upstreams } from '../src/upstreams.js';
 function setup(start = 1_700_000_000_000) {
     let now = start;
     const store = new Store(':memory:', () => now);
-    const app = buildServer({ config: { databasePath: ':memory:', mockUpstreams: true, liveCompatibilityVerified: false, presenceEnabled: true, boardEnabled: true, requestsEnabled: true }, store, logger: false });
+    const app = buildServer({ config: { databasePath: ':memory:', mockUpstreams: true, liveCompatibilityVerified: false, presenceEnabled: true, boardEnabled: true, requestsEnabled: true, statsPollIntervalMs: 0 }, store, logger: false });
     const call = (method, url, token = 'requester-token', payload) => app.inject({ method, url, headers: { authorization: `Bearer ${token}`, origin: 'http://localhost', host: 'localhost' }, payload });
     return { app, store, call, advance: ms => { now += ms; } };
 }
