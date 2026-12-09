@@ -23,7 +23,7 @@ with two-way report tickets.
  .../playback/utils/volumeWheel.test.ts        |   61 +
  .../features/playback/utils/volumeWheel.ts    |   26 +
  src/apps/legacy/routes/legacyRoutes/user.ts   |   37 +-
- .../AppToolbar/userViews/UserViewNav.tsx      |   34 +
+ .../AppToolbar/userViews/UserViewNav.tsx      |   48 +
  .../components/drawers/MainDrawerContent.tsx  |   57 +
  src/apps/modern/routes/legacyRoutes/user.ts   |   37 +-
  src/assets/img/tmdb-logo.svg                  |  Bin 0 -> 2065 bytes
@@ -71,7 +71,7 @@ with two-way report tickets.
  src/scripts/libraryMenu.js                    |   20 +
  src/strings/cs.json                           |    4 +-
  src/strings/en-us.json                        |    4 +-
- 67 files changed, 5943 insertions(+), 1199 deletions(-)
+ 67 files changed, 5957 insertions(+), 1199 deletions(-)
  create mode 100644 src/apps/legacy/controllers/analytics.html
  create mode 100644 src/apps/legacy/controllers/analytics.js
  create mode 100644 src/apps/legacy/controllers/community.html
@@ -6028,20 +6028,21 @@ index 612572a865cba4dce5fcc6f6f91b63b3d21df391..7903278b76ac5624a41a464027e4fe75
 +    householdFeaturesEnabled() || !['community', 'request-media', 'reports', 'my-reports', 'analytics'].includes(route.path || '')
 +);
 diff --git a/src/apps/modern/components/AppToolbar/userViews/UserViewNav.tsx b/src/apps/modern/components/AppToolbar/userViews/UserViewNav.tsx
-index 448f934a22de11d0de739eac8095642aa94b8f6f..5bea5f234119e789534e42c6c20602d3001ef247 100644
+index 448f934a22de11d0de739eac8095642aa94b8f6f..8aeef48c85bfbb68e8cb7f6be8f0cfdac41b278e 100644
 --- a/src/apps/modern/components/AppToolbar/userViews/UserViewNav.tsx
 +++ b/src/apps/modern/components/AppToolbar/userViews/UserViewNav.tsx
-@@ -3,6 +3,9 @@ import { BaseItemKind } from '@jellyfin/sdk/lib/generated-client/models/base-ite
+@@ -3,6 +3,10 @@ import { BaseItemKind } from '@jellyfin/sdk/lib/generated-client/models/base-ite
  import { CollectionType } from '@jellyfin/sdk/lib/generated-client/models/collection-type';
  import ArrowDropDown from '@mui/icons-material/ArrowDropDown';
  import Favorite from '@mui/icons-material/Favorite';
 +import FlagOutlined from '@mui/icons-material/FlagOutlined';
++import Insights from '@mui/icons-material/Insights';
 +import OutlinedFlag from '@mui/icons-material/OutlinedFlag';
 +import Badge from '@mui/material/Badge';
  import Button from '@mui/material/Button/Button';
  import Icon from '@mui/material/Icon';
  import { Theme } from '@mui/material/styles';
-@@ -20,6 +23,8 @@ import { useApi } from 'hooks/useApi';
+@@ -20,6 +24,8 @@ import { useApi } from 'hooks/useApi';
  import useCurrentTab from 'hooks/useCurrentTab';
  import { useWebConfig } from 'hooks/useWebConfig';
  import globalize from 'lib/globalize';
@@ -6050,7 +6051,7 @@ index 448f934a22de11d0de739eac8095642aa94b8f6f..5bea5f234119e789534e42c6c20602d3
  
  import UserViewsMenu from './UserViewsMenu';
  
-@@ -72,6 +77,7 @@ const UserViewNav = () => {
+@@ -72,6 +78,7 @@ const UserViewNav = () => {
      }, [ isExtraLargeScreen, isLargeScreen ]);
  
      const { user } = useApi();
@@ -6058,7 +6059,7 @@ index 448f934a22de11d0de739eac8095642aa94b8f6f..5bea5f234119e789534e42c6c20602d3
      const {
          data: userViews,
          isPending
-@@ -188,6 +194,34 @@ const UserViewNav = () => {
+@@ -188,6 +195,47 @@ const UserViewNav = () => {
                      />
                  </>
              )}
@@ -6074,6 +6075,19 @@ index 448f934a22de11d0de739eac8095642aa94b8f6f..5bea5f234119e789534e42c6c20602d3
 +                    aria-label={reports.open ? `Reports, ${reports.open} open` : undefined}
 +                >
 +                    Reports
++                </Button>
++            )}
++
++            {user?.Policy?.IsAdministrator && householdFeaturesEnabled() && (
++                <Button
++                    variant='text'
++                    color={location.pathname === '/analytics' ? 'primary' : 'inherit'}
++                    startIcon={<Insights />}
++                    component={Link}
++                    to='/analytics'
++                    aria-current={location.pathname === '/analytics' ? 'page' : undefined}
++                >
++                    Analytics
 +                </Button>
 +            )}
 +
