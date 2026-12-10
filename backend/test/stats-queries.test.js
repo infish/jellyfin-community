@@ -240,3 +240,16 @@ test('episodes without genres or year fall back to the series row', () => {
     const t = q.title('sr1', '7d');
     assert.equal(t.item.type, 'Series'); assert.equal(t.item.year, 2011); assert.deepEqual(t.item.genres, ['Drama', 'Fantasy']);
 });
+
+test('overview activity heat map spreads watch time over the slots a play covered', () => {
+    const { q, add } = setup();
+    add({ startedAt: at(1, 14), watchedMs: 90 * MIN, maxPositionMs: 90 * MIN }); // Tue 14:00-15:30
+    add({ userId: 'u2', userName: 'Bob', startedAt: at(1, 13), watchedMs: 30 * MIN, maxPositionMs: 30 * MIN }); // Tue 13:00-13:30
+    add({ startedAt: at(2, 23), watchedMs: 120 * MIN, maxPositionMs: 120 * MIN }); // Mon 23:00 to Tue 01:00
+    const { watchMs, viewers } = q.overview('7d').activity;
+    assert.equal(watchMs.length, 7); assert.ok(watchMs.every(r => r.length === 8));
+    assert.equal(watchMs[1][4], 90 * MIN); assert.equal(watchMs[1][5], 30 * MIN);
+    assert.equal(viewers[1][4], 2); assert.equal(viewers[1][5], 1);
+    assert.equal(watchMs[0][7], 60 * MIN); assert.equal(watchMs[1][0], 60 * MIN);
+    assert.equal(watchMs.flat().reduce((a, b) => a + b, 0), 240 * MIN);
+});
