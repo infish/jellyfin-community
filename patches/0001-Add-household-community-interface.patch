@@ -31,9 +31,9 @@ with two-way report tickets and a one-time What's new popup.
  src/components/itemContextMenu.js             |   18 +
  src/components/itemContextMenu.resume.test.ts |   52 +
  src/components/removeFromContinueWatching.ts  |   27 +
- src/scripts/community/analytics.js            |  412 +++
- src/scripts/community/analytics.scss          |   95 +
- src/scripts/community/analytics.test.ts       |  124 +
+ src/scripts/community/analytics.js            |  560 ++++
+ src/scripts/community/analytics.scss          |  119 +
+ src/scripts/community/analytics.test.ts       |  175 +
  src/scripts/community/announcement.js         |   75 +
  src/scripts/community/announcement.test.ts    |   81 +
  src/scripts/community/announcementAdmin.js    |  140 +
@@ -74,7 +74,7 @@ with two-way report tickets and a one-time What's new popup.
  src/scripts/libraryMenu.js                    |   20 +
  src/strings/cs.json                           |    4 +-
  src/strings/en-us.json                        |    4 +-
- 70 files changed, 6281 insertions(+), 1199 deletions(-)
+ 70 files changed, 6504 insertions(+), 1199 deletions(-)
  create mode 100644 src/apps/legacy/controllers/analytics.html
  create mode 100644 src/apps/legacy/controllers/analytics.js
  create mode 100644 src/apps/legacy/controllers/community.html
@@ -6452,10 +6452,10 @@ index 0000000000000000000000000000000000000000..dbb265851ed9863497ef5e8a2aaceeb4
 +}
 diff --git a/src/scripts/community/analytics.js b/src/scripts/community/analytics.js
 new file mode 100644
-index 0000000000000000000000000000000000000000..6d94c96c18b726df06e7bee9d5a34ec51959c3f6
+index 0000000000000000000000000000000000000000..6660bcb59708ec5b1f7c7651fb6888927ca9d1ee
 --- /dev/null
 +++ b/src/scripts/community/analytics.js
-@@ -0,0 +1,412 @@
+@@ -0,0 +1,560 @@
 +// Pure render helpers for the admin Analytics page. Everything is built with DOM nodes and textContent.
 +
 +const HOUR = 3600000;
@@ -6520,7 +6520,8 @@ index 0000000000000000000000000000000000000000..6d94c96c18b726df06e7bee9d5a34ec5
 +export function el(tag, className, content) {
 +    const node = document.createElement(tag);
 +    if (className) node.className = className;
-+    for (const child of [].concat(content ?? [])) {
++    // Children may be nested arrays (helpers return lists of nodes); flatten them so nothing is stringified.
++    for (const child of [content ?? []].flat(Infinity)) {
 +        if (child != null && child !== false) node.append(child);
 +    }
 +    return node;
@@ -6578,6 +6579,77 @@ index 0000000000000000000000000000000000000000..6d94c96c18b726df06e7bee9d5a34ec5
 +    return el('div', 'analyticsMessage', [el('p', '', text), ...children]);
 +}
 +
++/** One row per item: optional colour swatch, name on the left, value on the right. */
++function shareList(items, empty = 'No data yet') {
++    if (!items.length) return el('span', 'analyticsMuted', empty);
++    return el('ul', 'analyticsShareList', items.map(item => el('li', 'analyticsShareRow', [
++        item.className ? el('span', `analyticsSwatch ${item.className}`) : null,
++        el('span', 'analyticsShareLabel', item.label),
++        el('span', 'analyticsShareValue', item.value)
++    ])));
++}
++
++function formatDuration(ms) {
++    return (Number(ms) || 0) < HOUR ? formatHours(ms) : `${hoursValue(ms)} h`;
++}
++
++function parseDay(day) {
++    const [year, month, date] = String(day).split('-').map(Number);
++    return new Date(year, month - 1, date);
++}
++
++function shortDate(day) {
++    return parseDay(day).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
++}
++
++/** Picks a round step so 0..max fits in at most four gridlines. Returns the axis top and the tick values. */
++export function niceTicks(max, steps) {
++    const largest = steps[steps.length - 1];
++    const step = steps.find(candidate => Math.ceil(max / candidate) <= 4) ?? largest * Math.ceil(max / (4 * largest));
++    const count = Math.max(1, Math.ceil(max / step));
++    return { top: step * count, ticks: Array.from({ length: count + 1 }, (_, index) => index * step) };
++}
++
++const MINUTE_STEPS = [5, 10, 15, 30, 60, 120, 180, 300, 600, 1200, 3000, 6000];
++const COUNT_STEPS = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000];
++
++export function formatAxisMinutes(minutes) {
++    if (!minutes) return '0';
++    return minutes < 60 ? `${minutes} min` : `${Math.round(minutes / 6) / 10} h`;
++}
++
++/** Indices that get a label under a chart with `count` columns: all of them for a week, otherwise about four spread out. */
++export function labelIndices(count) {
++    if (count <= 7) return Array.from({ length: count }, (_, index) => index);
++    return [...new Set([0, Math.round((count - 1) / 3), Math.round(2 * (count - 1) / 3), count - 1])];
++}
++
++/** Wraps a column chart with a labelled Y axis, gridlines and an X axis row below it. */
++function plot(chart, ticks, top, formatTick, xAxis) {
++    const yAxis = el('div', 'analyticsYAxis', ticks.map(value => {
++        const label = el('span', 'analyticsYTick', formatTick(value));
++        label.style.bottom = `${top ? value / top * 100 : 0}%`;
++        return label;
++    }));
++    const lines = ticks.filter(Boolean).map(value => {
++        const line = el('div', 'analyticsGridLine');
++        line.style.bottom = `${value / top * 100}%`;
++        return line;
++    });
++    return el('div', 'analyticsPlot', [yAxis, el('div', 'analyticsPlotArea', [...lines, chart]), el('span'), xAxis]);
++}
++
++/** An X axis row whose cells line up with the chart columns; only some cells carry text. */
++function xLabels(count, text, className) {
++    const shown = new Set(labelIndices(count));
++    return el('div', `analyticsXAxis ${className}`, Array.from({ length: count }, (_, index) => {
++        const cell = el('span', 'analyticsSlot analyticsXCell', shown.has(index) ? text(index) : null);
++        if (count > 7 && index === 0) cell.classList.add('analyticsXFirst');
++        if (count > 7 && index === count - 1) cell.classList.add('analyticsXLast');
++        return cell;
++    }));
++}
++
 +function barList(rows) {
 +    const widths = barWidths(rows.map(row => row.value));
 +    return rows.map((row, index) => {
@@ -6608,22 +6680,95 @@ index 0000000000000000000000000000000000000000..6d94c96c18b726df06e7bee9d5a34ec5
 +    return entries.map(entry => ({ ...entry, pct: total ? Math.round(100 * entry.value / total) : 0 }));
 +}
 +
++function dayDetail(day) {
++    const date = parseDay(day.day).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
++    const total = day.movieMs + day.seriesMs;
++    if (!total) return `${date}: nothing watched`;
++    return `${date}: ${formatDuration(total)} (movies ${formatDuration(day.movieMs)}, series ${formatDuration(day.seriesMs)})`;
++}
++
 +function dailyChart(perDay) {
-+    const totalsPerDay = perDay.map(day => day.movieMs + day.seriesMs);
-+    const max = Math.max(0, ...totalsPerDay);
-+    const movies = barWidths(perDay.map(day => day.movieMs), max);
-+    const series = barWidths(perDay.map(day => day.seriesMs), max);
-+    const chart = el('div', 'analyticsChart analyticsDays');
++    const maxMinutes = Math.max(0, ...perDay.map(day => (day.movieMs + day.seriesMs) / 60000));
++    const { top, ticks } = niceTicks(maxMinutes, MINUTE_STEPS);
++    const topMs = top * 60000;
++    const movies = barWidths(perDay.map(day => day.movieMs), topMs);
++    const series = barWidths(perDay.map(day => day.seriesMs), topMs);
++    const density = perDay.length > 60 ? 'analyticsDense' : '';
++    const chart = el('div', `analyticsChart analyticsColumns analyticsDays ${density}`.trim());
++    const readout = el('p', 'analyticsReadout analyticsMuted analyticsSmall', 'Tap a bar to see that day');
++    readout.setAttribute('aria-live', 'polite');
++    let selected = null;
 +    perDay.forEach((day, index) => {
 +        const seriesPart = el('div', 'analyticsSeries');
 +        const moviePart = el('div', 'analyticsMovies');
 +        seriesPart.style.height = series[index];
 +        moviePart.style.height = movies[index];
-+        const column = el('div', 'analyticsColumn', [seriesPart, moviePart]);
-+        column.title = `${day.day}: ${formatHours(day.movieMs + day.seriesMs)}`;
++        const column = el('button', 'analyticsSlot analyticsColumn', [seriesPart, moviePart]);
++        column.type = 'button';
++        const detail = dayDetail(day);
++        column.title = detail;
++        column.setAttribute('aria-label', detail);
++        column.addEventListener('click', () => {
++            selected?.classList.remove('analyticsSelected');
++            column.classList.add('analyticsSelected');
++            selected = column;
++            chart.classList.add('analyticsHasSelection');
++            readout.textContent = detail;
++            readout.classList.remove('analyticsMuted');
++        });
 +        chart.append(column);
 +    });
-+    return chart;
++    const axis = xLabels(perDay.length, index => shortDate(perDay[index].day), `analyticsColumns analyticsDays ${density}`.trim());
++    return [plot(chart, ticks, top, formatAxisMinutes, axis), readout];
++}
++
++const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
++
++function slotDetail(dayIndex, slot, ms, viewers) {
++    const when = `${DAY_NAMES[dayIndex]} ${SLOTS[slot]}`;
++    if (!ms) return `${when}: nothing watched`;
++    if (viewers == null) return `${when}: ${formatDuration(ms)}`;
++    return `${when}: ${formatDuration(ms)}, ${viewers} ${viewers === 1 ? 'person' : 'people'}`;
++}
++
++/** Weekday x 3-hour heat map; tapping a square shows its watch time (and viewer count when given) below the grid. */
++function heatGrid(watchMs, viewers) {
++    const max = Math.max(0, ...watchMs.flat());
++    const grid = el('div', 'analyticsHeat', [el('span'), ...SLOTS.map(slot => el('span', 'analyticsHeatHead', slot))]);
++    const readout = el('p', 'analyticsReadout analyticsMuted analyticsSmall', 'Tap a square to see that time');
++    readout.setAttribute('aria-live', 'polite');
++    let selected = null;
++    watchMs.forEach((row, dayIndex) => {
++        grid.append(el('span', 'analyticsHeatHead', DAYS[dayIndex]));
++        row.forEach((ms, slot) => {
++            const level = ms > 0 && max > 0 ? Math.max(1, Math.ceil(4 * ms / max)) : 0;
++            const cell = el('button', `analyticsHeatCell analyticsHeat${level}`);
++            cell.type = 'button';
++            const detail = slotDetail(dayIndex, slot, ms, viewers?.[dayIndex]?.[slot]);
++            cell.title = detail;
++            cell.setAttribute('aria-label', detail);
++            cell.addEventListener('click', () => {
++                selected?.classList.remove('analyticsSelected');
++                cell.classList.add('analyticsSelected');
++                selected = cell;
++                readout.textContent = detail;
++                readout.classList.remove('analyticsMuted');
++            });
++            grid.append(cell);
++        });
++    });
++    return [grid, readout];
++}
++
++/** The busiest weekday and time slot, as a short sentence, or null when nothing was watched. */
++export function busiestSlot(watchMs) {
++    let best = null;
++    watchMs.forEach((row, dayIndex) => {
++        row.forEach((ms, slot) => {
++            if (ms > 0 && (!best || ms > best.ms)) best = { dayIndex, slot, ms };
++        });
++    });
++    return best && `Busiest: ${DAY_NAMES[best.dayIndex]} ${SLOTS[best.slot]}`;
 +}
 +
 +function peopleList(title, people) {
@@ -6646,33 +6791,32 @@ index 0000000000000000000000000000000000000000..6d94c96c18b726df06e7bee9d5a34ec5
 +    return card('analyticsInsight', [
 +        heading(title, 'h3'),
 +        big == null ? null : el('span', 'analyticsStatValue', [big, bigNote ? ' ' : null, bigNote ? el('span', 'analyticsStatUnit', bigNote) : null]),
-+        ...lines.map(line => el('span', line.small ? 'analyticsMuted analyticsSmall' : 'analyticsInline', line.text))
++        ...lines.map(line => (line.node ?? el('span', line.small ? 'analyticsMuted analyticsSmall' : 'analyticsInline', line.text)))
 +    ]);
 +}
 +
 +function insightsSection(insights) {
-+    const joined = (items, format, empty = 'No data yet') => (items.length ? items.map(format).join(' · ') : empty);
 +    const never = insights.neverWatched;
-+    const audio = joined(insights.audioLanguages, item => `${item.lang} ${item.pct}%`);
-+    const sizes = never.biggest.map(item => `${item.name} (${formatBytes(item.sizeBytes)})`).join(', ');
-+    const biggest = sizes ? `Biggest: ${sizes}` : 'Nothing to clean up';
++    const percent = pct => `${pct}%`;
++    const biggest = never.biggest.length ?
++        [{ small: true, text: 'Biggest' }, { node: shareList(never.biggest.map(item => ({ label: item.name, value: formatBytes(item.sizeBytes) }))) }] :
++        [{ small: true, text: 'Nothing to clean up' }];
 +    return el('div', 'analyticsInsights', [
 +        el('h2', 'analyticsSectionTitle', 'Library and server insights'),
 +        el('div', 'analyticsGrid analyticsGridInsights', [
-+            insightCard('Never watched', never.count.toLocaleString('en-US'), `of ${never.total.toLocaleString('en-US')} titles`, [
-+                { small: true, text: biggest }
-+            ]),
++            insightCard('Never watched', never.count.toLocaleString('en-US'), `of ${never.total.toLocaleString('en-US')} titles`, biggest),
 +            insightCard('Given up on', String(insights.givenUp.length), 'titles', [{ small: true, text: 'Started by 2+ people, nobody got past 30%' }]),
 +            insightCard('New additions watched', `${insights.newAdditionsWatchedPct}%`, null, [{ small: true, text: 'of titles added in this period got at least one play' }]),
 +            insightCard('Series progress', `${insights.seriesFollowing.continuing} / ${insights.seriesFollowing.started}`, null, [{ small: true, text: 'series started in this period that someone is still following' }]),
 +            insightCard('Busiest moment', String(insights.peak.streams), 'streams at once', [{ small: true, text: formatPeak(insights.peak) }]),
 +            insightCard('Why it transcoded', null, null, [
-+                { text: joined(insights.transcodeReasons, item => `${humanize(item.reason)} ${item.pct}%`, 'Nothing was transcoded') },
++                { node: shareList(insights.transcodeReasons.map(item => ({ label: humanize(item.reason), value: percent(item.pct) })), 'Nothing was transcoded') },
 +                { small: true, text: 'Helps decide which files to re-encode' }
 +            ]),
-+            insightCard('By release decade', null, null, [{ text: joined(insights.decades, item => `${item.decade} ${item.pct}%`) }]),
++            insightCard('By release decade', null, null, [{ node: shareList(insights.decades.map(item => ({ label: item.decade, value: percent(item.pct) }))) }]),
 +            insightCard('Languages', null, null, [
-+                { text: `Audio: ${audio}` },
++                { small: true, text: 'Audio' },
++                { node: shareList(insights.audioLanguages.map(item => ({ label: item.lang, value: percent(item.pct) }))) },
 +                { text: `Subtitles on: ${insights.subtitlesOnPct}% of plays` }
 +            ])
 +        ])
@@ -6723,7 +6867,7 @@ index 0000000000000000000000000000000000000000..6d94c96c18b726df06e7bee9d5a34ec5
 +    ]);
 +    root.append(el('div', 'analyticsRow', [
 +        card('analyticsWide', [
-+            el('div', 'analyticsCardHead', [heading('Watch time per day'), muted('hours, stacked by movies / series')]),
++            el('div', 'analyticsCardHead', [heading('Watch time per day'), muted('stacked by movies / series')]),
 +            dailyChart(overview.perDay),
 +            el('div', 'analyticsLegend', [
 +                el('span', '', [el('span', 'analyticsSwatch analyticsMovies'), 'Movies']),
@@ -6735,6 +6879,14 @@ index 0000000000000000000000000000000000000000..6d94c96c18b726df06e7bee9d5a34ec5
 +            table([{ label: 'Viewer' }, { label: 'Hours', right: true }, { label: 'Top genre' }], viewerRows)
 +        ])
 +    ]));
++
++    if (overview.activity) {
++        root.append(card('', [
++            el('div', 'analyticsCardHead', [heading('When people watch'), muted('everyone, by day and time of day')]),
++            note([busiestSlot(overview.activity.watchMs), 'Brighter means more watch time. Tap a square for details.'].filter(Boolean).join('. ')),
++            heatGrid(overview.activity.watchMs, overview.activity.viewers)
++        ]));
++    }
 +
 +    const titleRows = overview.titles.map(item => [
 +        link(item.name, analyticsHref({ title: item.itemId, range }), 'analyticsLink'), item.type === 'Series' ? 'Series' : 'Movie',
@@ -6756,15 +6908,16 @@ index 0000000000000000000000000000000000000000..6d94c96c18b726df06e7bee9d5a34ec5
 +        { label: 'Transcode', value: overview.playMethod.Transcode, className: 'analyticsPart5' }
 +    ], Object.values(overview.playMethod).reduce((sum, value) => sum + value, 0));
 +    const deviceTotal = overview.devices.reduce((sum, device) => sum + device.watchMs, 0);
-+    const legend = parts => parts.filter(part => part.value).map(part => `${part.label} ${part.pct}%`).join(' · ') || 'No data yet';
++    const legend = parts => shareList(parts.filter(part => part.value).map(part => ({ label: part.label, value: `${part.pct}%`, className: part.className })));
++    const devices = overview.devices.slice(0, 4).map(device => ({ label: device.device, value: `${deviceTotal ? Math.round(100 * device.watchMs / deviceTotal) : 0}%` }));
 +    root.append(el('div', 'analyticsGrid analyticsGridThree', [
 +        card('', [heading('By genre'), genreRows.length ? barList(genreRows) : note('No data yet')]),
 +        card('', [...peopleList('Top actors', overview.actors.slice(0, 5)), ...peopleList('Top directors', overview.directors.slice(0, 5))]),
 +        card('', [
 +            heading('Format and playback'),
-+            el('div', 'analyticsFormat', [muted('Resolution watched'), stackedBar(resolution), el('span', 'analyticsSmall', legend(resolution))]),
-+            el('div', 'analyticsFormat', [muted('Playback method'), stackedBar(methods), el('span', 'analyticsSmall', legend(methods))]),
-+            el('div', 'analyticsFormat', [muted('Top devices'), el('span', '', overview.devices.slice(0, 4).map(device => `${device.device} ${deviceTotal ? Math.round(100 * device.watchMs / deviceTotal) : 0}%`).join(' · ') || 'No data yet')])
++            el('div', 'analyticsFormat', [muted('Resolution watched'), stackedBar(resolution), legend(resolution)]),
++            el('div', 'analyticsFormat', [muted('Playback method'), stackedBar(methods), legend(methods)]),
++            el('div', 'analyticsFormat', [muted('Top devices'), shareList(devices)])
 +        ])
 +    ]));
 +    if (insights) root.append(insightsSection(insights));
@@ -6802,9 +6955,9 @@ index 0000000000000000000000000000000000000000..6d94c96c18b726df06e7bee9d5a34ec5
 +        stat('Plays', String(data.plays)), stat('Different viewers', String(data.viewers)),
 +        stat('Total watch time', formatHours(data.watchMs)), stat('Watched to the end', `${data.finishedPct}%`)
 +    ]));
-+    const dropoff = el('div', 'analyticsChart analyticsDropoff');
++    const dropoff = el('div', 'analyticsChart analyticsColumns analyticsDropoff');
 +    barWidths(data.dropoff, 100).forEach((height, index) => {
-+        const bar = el('div', 'analyticsDropoffBar');
++        const bar = el('div', 'analyticsSlot analyticsDropoffBar');
 +        bar.style.height = height;
 +        bar.title = `${(index + 1) * 5}%: ${data.dropoff[index]}% of plays still watching`;
 +        dropoff.append(bar);
@@ -6815,19 +6968,24 @@ index 0000000000000000000000000000000000000000..6d94c96c18b726df06e7bee9d5a34ec5
 +    ]);
 +    root.append(el('div', 'analyticsRow', [
 +        card('analyticsHalf', [
-+            heading('Where people stop watching'), note(`Share of plays still watching at each point in the ${kind === 'Movie' ? 'film' : 'episode'}`), dropoff,
-+            el('div', 'analyticsAxis', [el('span', '', 'Start'), el('span', '', 'Halfway'), el('span', '', 'End')])
++            heading('Where people stop watching'), note(`Share of plays still watching at each point in the ${kind === 'Movie' ? 'film' : 'episode'}`),
++            plot(dropoff, [0, 50, 100], 100, value => `${value}%`, el('div', 'analyticsAxis', [el('span', '', 'Start'), el('span', '', 'Halfway'), el('span', '', 'End')]))
 +        ]),
 +        card('analyticsHalf', [heading('Who watched it'), table([{ label: 'Viewer' }, { label: 'Last watched' }, { label: 'Progress', right: true }, { label: 'Device' }], who)])
 +    ]));
-+    const weeks = el('div', 'analyticsChart analyticsWeeks');
-+    barWidths(data.perWeek.map(week => week.plays)).forEach((height, index) => {
-+        const bar = el('div', 'analyticsWeekBar');
++    const weekTicks = niceTicks(Math.max(0, ...data.perWeek.map(week => week.plays)), COUNT_STEPS);
++    const weeks = el('div', 'analyticsChart analyticsColumns analyticsWeeks');
++    barWidths(data.perWeek.map(week => week.plays), weekTicks.top).forEach((height, index) => {
++        const bar = el('div', 'analyticsSlot analyticsWeekBar');
 +        bar.style.height = height;
-+        bar.title = `Week of ${data.perWeek[index].week}: ${data.perWeek[index].plays} plays`;
++        bar.title = `Week of ${shortDate(data.perWeek[index].week)}: ${data.perWeek[index].plays} plays`;
 +        weeks.append(bar);
 +    });
-+    root.append(card('', [heading('Plays per week'), weeks]));
++    const weekAxis = xLabels(data.perWeek.length, index => shortDate(data.perWeek[index].week), 'analyticsColumns analyticsWeeks');
++    root.append(card('', [
++        el('div', 'analyticsCardHead', [heading('Plays per week'), muted('plays, by week starting')]),
++        plot(weeks, weekTicks.ticks, weekTicks.top, String, weekAxis)
++    ]));
 +    return root;
 +}
 +
@@ -6842,24 +7000,14 @@ index 0000000000000000000000000000000000000000..6d94c96c18b726df06e7bee9d5a34ec5
 +        stat('Watch time', formatHours(data.watchMs), `${data.sharePct}% of all watching`), stat('Plays', String(data.plays)),
 +        stat('Movies / episodes', `${data.movies} / ${data.episodes}`), stat('Favourite genre', data.topGenre || '–')
 +    ]));
-+    const max = Math.max(0, ...data.heatmap.flat());
-+    const grid = el('div', 'analyticsHeat', [el('span'), ...SLOTS.map(slot => el('span', 'analyticsHeatHead', slot))]);
-+    data.heatmap.forEach((row, dayIndex) => {
-+        grid.append(el('span', 'analyticsHeatHead', DAYS[dayIndex]));
-+        row.forEach((ms, slot) => {
-+            const level = ms > 0 && max > 0 ? Math.max(1, Math.ceil(3 * ms / max)) : 0;
-+            const cell = el('div', `analyticsHeatCell analyticsHeat${level}`);
-+            cell.title = `${DAYS[dayIndex]} ${SLOTS[slot]}: ${formatHours(ms)}`;
-+            grid.append(cell);
-+        });
-+    });
-+    const devices = data.devices.map(device => `${device.device} ${device.pct}%`).join(' · ') || 'No data yet';
++    const grid = heatGrid(data.heatmap);
++    const devices = shareList(data.devices.map(device => ({ label: device.device, value: `${device.pct}%` })));
 +    const rows = data.titles.map(item => [link(item.name, analyticsHref({ title: item.itemId, range }), 'analyticsLink'), hoursValue(item.watchMs), item.genre || '–']);
 +    root.append(el('div', 'analyticsRow', [
-+        card('analyticsHalf', [heading('When they watch'), note('Hours by time of day, darker means more'), grid]),
++        card('analyticsHalf', [heading('When they watch'), note('Watch time by day and time of day, brighter means more. Tap a square for details.'), grid]),
 +        card('analyticsHalf', [
 +            heading('What they watched most'), table([{ label: 'Title' }, { label: 'Hours', right: true }, { label: 'Genre' }], rows),
-+            note(`Devices: ${devices}`)
++            muted('Devices'), devices
 +        ])
 +    ]));
 +    return root;
@@ -6870,10 +7018,10 @@ index 0000000000000000000000000000000000000000..6d94c96c18b726df06e7bee9d5a34ec5
 +}
 diff --git a/src/scripts/community/analytics.scss b/src/scripts/community/analytics.scss
 new file mode 100644
-index 0000000000000000000000000000000000000000..78cde0c5a7db62be2f0501c0f3820527eb3685c9
+index 0000000000000000000000000000000000000000..7d0b9d926da3a26665cd4027abc4b4004bf2c9b8
 --- /dev/null
 +++ b/src/scripts/community/analytics.scss
-@@ -0,0 +1,95 @@
+@@ -0,0 +1,119 @@
 +.analyticsPage { --analytics-accent: var(--theme-primary-color, #00a4dc); --analytics-series: #aa5cc3; --analytics-card: #ffffff0f; --analytics-line: #ffffff26; }
 +.analyticsView { display: flex; flex-direction: column; gap: 1.5em; }
 +.analyticsHeader { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1em; }
@@ -6932,8 +7080,25 @@ index 0000000000000000000000000000000000000000..78cde0c5a7db62be2f0501c0f3820527
 +.analyticsTable .analyticsRight { text-align: right; }
 +.analyticsTitlesTable { min-width: 40em; }
 +.analyticsChart { display: flex; align-items: flex-end; border-bottom: 1px solid var(--analytics-line); }
++.analyticsPlot { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 0.5em; row-gap: 0.35em; }
++.analyticsYAxis { position: relative; min-width: 2.6em; font-size: 0.75em; opacity: 0.72; }
++.analyticsYTick { position: absolute; right: 0; transform: translateY(50%); white-space: nowrap; line-height: 1; }
++.analyticsPlotArea { position: relative; min-width: 0; }
++.analyticsGridLine { position: absolute; left: 0; right: 0; border-top: 1px dashed #ffffff1f; pointer-events: none; }
++.analyticsColumns { justify-content: center; }
++.analyticsSlot { flex: 1 1 0; min-width: 0; max-width: 3.5em; }
 +.analyticsDays { height: 12.5em; gap: 0.25em; }
-+.analyticsColumn { flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; min-width: 0; }
++.analyticsDays.analyticsDense { gap: 0; }
++.analyticsXAxis { display: flex; font-size: 0.75em; opacity: 0.72; }
++.analyticsXAxis.analyticsDays,
++ .analyticsXAxis.analyticsWeeks { height: auto; }
++.analyticsXCell { display: flex; justify-content: center; white-space: nowrap; overflow: visible; }
++.analyticsXFirst { justify-content: flex-start; }
++.analyticsXLast { justify-content: flex-end; }
++.analyticsColumn { height: 100%; display: flex; flex-direction: column; justify-content: flex-end; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
++.analyticsColumn:focus-visible { outline: 2px solid var(--analytics-accent); outline-offset: 2px; }
++.analyticsHasSelection .analyticsColumn:not(.analyticsSelected) { opacity: 0.45; }
++.analyticsReadout { margin: 0; min-height: 1.3em; }
 +.analyticsSeries { background: var(--analytics-series); border-radius: 3px 3px 0 0; }
 +.analyticsMovies { background: var(--analytics-accent); }
 +.analyticsLegend { display: flex; gap: 1.25em; font-size: 0.85em; opacity: 0.85; }
@@ -6956,30 +7121,39 @@ index 0000000000000000000000000000000000000000..78cde0c5a7db62be2f0501c0f3820527
 +.analyticsPoster { position: relative; width: 10em; aspect-ratio: 2 / 3; display: grid; place-items: center; border-radius: 0.5em; background: #ffffff14; font-size: 0.85em; opacity: 0.9; overflow: hidden; }
 +.analyticsPoster img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 +.analyticsDropoff { height: 10em; gap: 3px; }
-+.analyticsDropoffBar { flex: 1; background: var(--analytics-accent); border-radius: 2px 2px 0 0; }
++.analyticsDropoffBar { background: var(--analytics-accent); border-radius: 2px 2px 0 0; }
 +.analyticsAxis { display: flex; justify-content: space-between; font-size: 0.8em; opacity: 0.72; }
 +.analyticsWeeks { height: 7.5em; gap: 0.4em; }
-+.analyticsWeekBar { flex: 1; background: var(--analytics-series); border-radius: 3px 3px 0 0; }
++.analyticsWeekBar { background: var(--analytics-series); border-radius: 3px 3px 0 0; }
 +.analyticsViewerHead { display: flex; gap: 1em; align-items: center; }
 +.analyticsAvatar { display: grid; place-items: center; width: 4em; height: 4em; border-radius: 50%; background: #ffffff1f; font-size: 1.1em; font-weight: 600; flex-shrink: 0; }
 +.analyticsHeat { display: grid; grid-template-columns: 2.5em repeat(8, minmax(0, 1fr)); gap: 0.25em; font-size: 0.75em; align-items: center; }
 +.analyticsHeatHead { opacity: 0.72; }
-+.analyticsHeatCell { height: 1.9em; border-radius: 0.3em; }
++.analyticsHeatCell { height: 1.9em; padding: 0; border: 0; border-radius: 0.3em; cursor: pointer; }
++.analyticsHeatCell:focus-visible { outline: 2px solid var(--analytics-accent); outline-offset: 1px; }
++.analyticsHeatCell.analyticsSelected { outline: 2px solid #fff; outline-offset: 1px; }
 +.analyticsHeat0 { background: #ffffff0f; }
-+.analyticsHeat1 { background: color-mix(in srgb, var(--analytics-accent) 35%, #101010); }
-+.analyticsHeat2 { background: color-mix(in srgb, var(--analytics-accent) 70%, #101010); }
-+.analyticsHeat3 { background: var(--analytics-accent); }
++.analyticsHeat1 { background: color-mix(in srgb, var(--analytics-accent) 28%, #101010); }
++.analyticsHeat2 { background: color-mix(in srgb, var(--analytics-accent) 52%, #101010); }
++.analyticsHeat3 { background: color-mix(in srgb, var(--analytics-accent) 76%, #101010); }
++.analyticsHeat4 { background: var(--analytics-accent); }
++.analyticsShareList { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 0.35em; font-size: 0.95em; }
++.analyticsShareRow { display: flex; align-items: center; gap: 0.5em; }
++.analyticsShareLabel { flex: 1; min-width: 0; overflow-wrap: anywhere; }
++.analyticsShareValue { opacity: 0.72; font-variant-numeric: tabular-nums; white-space: nowrap; }
 diff --git a/src/scripts/community/analytics.test.ts b/src/scripts/community/analytics.test.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..f8246579a096fce63bb787467077bb485b1832b5
+index 0000000000000000000000000000000000000000..d1c385680a3c1620d4c2c2b6196d9dd1f9c21b24
 --- /dev/null
 +++ b/src/scripts/community/analytics.test.ts
-@@ -0,0 +1,124 @@
+@@ -0,0 +1,175 @@
 +import { describe, expect, test } from 'vitest';
 +
-+import { barWidths, formatHours, rangeLabel, renderOverview, renderTitle, renderViewer } from './analytics';
++import { barWidths, el as element, formatAxisMinutes, formatHours, labelIndices, niceTicks, rangeLabel, renderOverview, renderTitle, renderViewer } from './analytics';
 +
 +const totals = { watchMs: 0, plays: 0, activeViewers: 0, titles: 0, movies: 0, episodes: 0 };
++const rowTexts = (root: Element) => [...root.querySelectorAll('.analyticsShareRow')].map(row => [...row.children].map(child => child.textContent).filter(Boolean).join(' '));
++const lastReadout = (root: Element) => [...root.querySelectorAll('.analyticsReadout')].pop()?.textContent;
 +const linkTo = (root: Element, href: string) => [...root.querySelectorAll('a')].find(a => a.getAttribute('href') === href);
 +const overview = (extra = {}) => ({
 +    totals, previousWatchMs: 0, perDay: [], viewers: [], titles: [], genres: [], actors: [], directors: [],
@@ -7008,6 +7182,31 @@ index 0000000000000000000000000000000000000000..f8246579a096fce63bb787467077bb48
 +    });
 +    test('accepts an explicit maximum', () => {
 +        expect(barWidths([5], 20)).toEqual(['25%']);
++    });
++});
++
++describe('el', () => {
++    test('appends nested arrays of nodes instead of stringifying them', () => {
++        const node = element('div', '', ['a', [document.createElement('span'), [document.createElement('b')]], null]);
++        expect(node.textContent).not.toContain('[object');
++        expect(node.querySelectorAll('span, b').length).toBe(2);
++    });
++});
++
++describe('chart axes', () => {
++    test('niceTicks picks a round step with at most four gridlines', () => {
++        expect(niceTicks(130, [5, 10, 15, 30, 60, 120])).toEqual({ top: 180, ticks: [0, 60, 120, 180] });
++        expect(niceTicks(7, [1, 2, 5])).toEqual({ top: 8, ticks: [0, 2, 4, 6, 8] });
++        expect(niceTicks(0, [1, 2])).toEqual({ top: 1, ticks: [0, 1] });
++    });
++    test('formatAxisMinutes switches to hours from one hour', () => {
++        expect(formatAxisMinutes(30)).toBe('30 min');
++        expect(formatAxisMinutes(120)).toBe('2 h');
++        expect(formatAxisMinutes(90)).toBe('1.5 h');
++    });
++    test('labelIndices labels every day of a week and four points of longer ranges', () => {
++        expect(labelIndices(2)).toEqual([0, 1]);
++        expect(labelIndices(31)).toEqual([0, 10, 20, 30]);
 +    });
 +});
 +
@@ -7059,7 +7258,13 @@ index 0000000000000000000000000000000000000000..f8246579a096fce63bb787467077bb48
 +                perDay: [{ day: '2026-12-01', movieMs: 3600000, seriesMs: 3600000 }],
 +                viewers: [{ userId: 'u1', name: 'Ann', watchMs: 7200000, plays: 3, topGenre: 'Drama' }],
 +                titles: [{ itemId: 't1', name: '<b>Movie</b>', type: 'Movie', plays: 2, watchMs: 3600000, viewers: 1, finishedPct: 50 }],
-+                genres: [{ genre: 'Drama', watchMs: 7200000 }]
++                genres: [{ genre: 'Drama', watchMs: 7200000 }, { genre: 'Comedy', watchMs: 3600000 }],
++                activity: {
++                    watchMs: Array.from({ length: 7 }, (_, d) => Array.from({ length: 8 }, (_unused, slot) => (d === 1 && slot === 6 ? 5400000 : 0))),
++                    viewers: Array.from({ length: 7 }, (_, d) => Array.from({ length: 8 }, (_unused, slot) => (d === 1 && slot === 6 ? 2 : 0)))
++                },
++                /* eslint-disable-next-line @typescript-eslint/naming-convention */
++                resolution: { '4K': 0, '1080p': 3, '720p': 1, SD: 0 }, devices: [{ device: 'TV', watchMs: 3 }, { device: 'Phone', watchMs: 1 }]
 +            }),
 +            insights: {
 +                neverWatched: { count: 3, total: 10, biggest: [{ name: 'Big', sizeBytes: 58e9 }] }, givenUp: [], newAdditionsWatchedPct: 64,
@@ -7068,13 +7273,28 @@ index 0000000000000000000000000000000000000000..f8246579a096fce63bb787467077bb48
 +            }
 +        });
 +        expect(el.textContent).toContain('+100% vs previous 7 days');
++        expect(el.textContent).not.toContain('[object');
++        expect(el.querySelectorAll('.analyticsBarRow').length).toBe(2);
++        expect(rowTexts(el)).toEqual(expect.arrayContaining(['1080p 75%', '720p 25%', 'TV 75%', 'Phone 25%']));
++        expect([...el.querySelectorAll('.analyticsYTick')].map(tick => tick.textContent)).toEqual(['0', '30 min', '1 h', '1.5 h', '2 h']);
++        expect(el.querySelector('.analyticsXAxis')?.textContent).toBe('1 Dec');
++        const column = el.querySelector('.analyticsColumn') as HTMLButtonElement | null;
++        column?.click();
++        expect(el.querySelector('.analyticsReadout')?.textContent).toBe('Tue 1 Dec: 2 h (movies 1 h, series 1 h)');
++        expect(el.textContent).toContain('Busiest: Tuesday 18–21');
++        const cells = el.querySelectorAll('.analyticsHeatCell') as NodeListOf<HTMLButtonElement>;
++        expect(cells.length).toBe(56);
++        cells[8 + 6].click();
++        expect(lastReadout(el)).toBe('Tuesday 18–21: 1.5 h, 2 people');
++        cells[0].click();
++        expect(lastReadout(el)).toBe('Monday 0–3: nothing watched');
 +        expect(linkTo(el, '#/analytics?viewer=u1&range=7d')?.textContent).toBe('Ann');
 +        const title = linkTo(el, '#/analytics?title=t1&range=7d');
 +        expect(title?.textContent).toBe('<b>Movie</b>');
 +        expect(el.querySelector('b')).toBeNull();
 +        expect(el.textContent).toContain('Library and server insights');
-+        expect(el.textContent).toContain('Audio codec not supported 52%');
-+        expect(el.textContent).toContain('58 GB');
++        expect(rowTexts(el)).toContain('Audio codec not supported 52%');
++        expect(rowTexts(el)).toContain('Big 58 GB');
 +    });
 +});
 +
@@ -7088,6 +7308,7 @@ index 0000000000000000000000000000000000000000..f8246579a096fce63bb787467077bb48
 +    });
 +    expect(viewer.querySelectorAll('.analyticsHeatCell').length).toBe(56);
 +    expect(viewer.textContent).toContain('33% of all watching');
++    expect(rowTexts(viewer)).toEqual(['Phone 100%']);
 +    expect(viewer.querySelector('a')?.getAttribute('href')).toBe('#/analytics?range=30d');
 +    const title = renderTitle({
 +        range: '30d',
@@ -7097,6 +7318,8 @@ index 0000000000000000000000000000000000000000..f8246579a096fce63bb787467077bb48
 +    });
 +    expect(title.querySelectorAll('.analyticsDropoffBar').length).toBe(20);
 +    expect(title.textContent).toContain('Finished ×2');
++    expect([...title.querySelectorAll('.analyticsYTick')].map(tick => tick.textContent)).toEqual(['0%', '50%', '100%', '0', '1', '2']);
++    expect(title.textContent).toContain('30 Nov');
 +    expect(title.querySelector('h1')?.textContent).toBe('Film');
 +});
 diff --git a/src/scripts/community/announcement.js b/src/scripts/community/announcement.js

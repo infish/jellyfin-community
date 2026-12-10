@@ -14,6 +14,8 @@ are ignored.
 - Paused time is not counted. Each poll adds at most 30 seconds, so gaps
   (restarts, network drops) do not inflate totals.
 - Days are bucketed in the container's `TZ`.
+- The "When people watch" heat map spreads each play's watch time over the
+  3-hour slots it covered, assuming one sitting from when it started.
 
 ## Setup
 
