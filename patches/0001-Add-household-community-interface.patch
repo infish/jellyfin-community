@@ -88,7 +88,7 @@ with two-way report tickets and a one-time What's new popup.
  src/strings/en-us.json                        |    4 +-
  src/types/dompurify-legacy.d.ts               |    5 +
  webpack.common.js                             |    2 +
- 84 files changed, 6884 insertions(+), 1212 deletions(-)
+ 84 files changed, 6905 insertions(+), 1212 deletions(-)
  create mode 100644 src/apps/legacy/controllers/analytics.html
  create mode 100644 src/apps/legacy/controllers/analytics.js
  create mode 100644 src/apps/legacy/controllers/community.html
