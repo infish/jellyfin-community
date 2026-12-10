@@ -5,7 +5,7 @@
 # See docs/WEB-CHANGES.md for how to change a feature.
 set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-base=0e83c6a724b31f3e9b5a499244331a288c060a4a
+base=0a580ce8df89282dfd120b6d5efb8e106da23bd5
 target="$root/upstream/jellyfin-web"
 if [ -e "$target" ]; then
     echo "Refusing to overwrite existing upstream checkout: $target" >&2

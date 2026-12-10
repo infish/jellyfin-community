@@ -15,7 +15,7 @@ throws (Chromium 38 on webOS 3), and let Babel transpile both copies.
  8 files changed, 9 insertions(+), 7 deletions(-)
 
 diff --git a/src/apps/legacy/controllers/itemDetails/index.js b/src/apps/legacy/controllers/itemDetails/index.js
-index ee58d24f71548379bb20e81132dcedb10515b5b9..b2f7a3eab3f062291a63bd5bf5e3598c87cbad5d 100755
+index 89ca5d7f01dcecfa6371175cb6d3fcbf64cbe438..366e9b978364683c1c981c48a8e6a8ef00b8f27c 100755
 --- a/src/apps/legacy/controllers/itemDetails/index.js
 +++ b/src/apps/legacy/controllers/itemDetails/index.js
 @@ -3,7 +3,7 @@ import { ItemFields } from '@jellyfin/sdk/lib/generated-client/models/item-field
@@ -82,7 +82,7 @@ index 4e1e49e903a2493d5f786d07b82e17cf0a148206..eaf07806b9b79b12f110ed3f45a1b261
  import markdownIt from 'markdown-it';
  
 diff --git a/src/plugins/htmlVideoPlayer/plugin.js b/src/plugins/htmlVideoPlayer/plugin.js
-index 4a5951b47b3f6088d867681c0bd4415cd78a268c..221b7921241665902e018f3577001329708131fc 100644
+index eb0584090055f8bf87264869206e091a7917a1d0..c9e02659944b41f21be86bfaafa04788c974867b 100644
 --- a/src/plugins/htmlVideoPlayer/plugin.js
 +++ b/src/plugins/htmlVideoPlayer/plugin.js
 @@ -1,4 +1,4 @@
