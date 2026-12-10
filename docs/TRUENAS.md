@@ -33,7 +33,7 @@ backend. Do not delete a live WAL to repair ownership.
 ## Installation and validation
 
 In Apps > Discover Apps > Install via YAML, paste `deploy/truenas.compose.yml`.
-Replace the dataset path, Jellyfin host and both image digests from the release.
+Replace the dataset path and Jellyfin host. The images use the `alpha` label.
 Choose a free host port (the template uses 8080). Use a fixed internal Jellyfin
 address reachable from the containers. Do not use the public custom gateway as
 the upstream: that would create a proxy loop. The backend port is not published.
@@ -54,9 +54,21 @@ Retain the previous destination so routing can be restored immediately.
 
 ## Upgrades and rollback
 
-Never use floating `latest` tags or automatic container updates. Record exact
-image digests, the matching Jellyfin Server version, and dataset backup for each
-release. Take a consistent database backup before a backend/schema change.
+The images use the moving `alpha` label, which every release moves to itself.
+To install new releases automatically, add a nightly cron job once:
+
+1. System -> Advanced Settings -> Cron Jobs -> Add.
+2. Description: `Update jellyfin-community`. Run As User: `root`.
+3. Command: `midclt call -job app.pull_images jellyfin-community '{"redeploy": true}'`
+4. Schedule: daily at a quiet hour (for example 04:00). Save.
+
+This pulls the newest images and restarts the app only when they changed.
+Trade-off: a bad release reaches everyone at the next nightly pull. The
+backend restart also clears the in-memory TV crash reports.
+
+Pin a version instead (no automatic updates): replace both image lines with
+the exact lines from that release's `IMAGES.txt`. Take a consistent database
+backup before a backend/schema change.
 
 For a future Jellyfin upgrade, prepare a separate candidate with the matching
 Web source version, reapply the patch, resolve conflicts, build/test and repeat
@@ -64,7 +76,9 @@ the browser/playback checks before changing the production server or gateway.
 Pinned versions still need reviewed security updates; pinning does not make
 them permanently safe or compatible.
 
-UI rollback: select the previous gateway digest. Backend rollback: restore its
+Quick rollback: pin both image lines to the previous release's `IMAGES.txt`
+(the nightly pull then keeps that version until the lines are set back to
+`alpha`). UI rollback: select the previous gateway digest. Backend rollback: restore its
 matching database backup and image. Server rollback: use Jellyfin's supported
 full data restore, not merely an older image. Keep a copy of the former Nginx
 Proxy Manager destination throughout the cutover.
