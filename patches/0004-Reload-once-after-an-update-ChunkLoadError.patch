@@ -1,0 +1,85 @@
+From: Jellyfin Household Maintainer <maintainer@localhost>
+Subject: [PATCH] Reload once after an update (ChunkLoadError)
+
+A page opened before an update asks for code files that no longer exist;
+reload once to pick up the new version.
+---
+ src/components/router/ErrorBoundary.tsx |  9 ++++++--
+ src/global.d.ts                         |  1 +
+ src/index.html                          | 29 +++++++++++++++++++++++++
+ 3 files changed, 37 insertions(+), 2 deletions(-)
+
+diff --git a/src/components/router/ErrorBoundary.tsx b/src/components/router/ErrorBoundary.tsx
+index e195d2d9890b7cb310e2e9c7a5530ab751892267..c19dd5d8fcd8bba692c3a539e6ed39baf3712d7c 100644
+--- a/src/components/router/ErrorBoundary.tsx
++++ b/src/components/router/ErrorBoundary.tsx
+@@ -18,10 +18,15 @@ const ErrorBoundary: FC<ErrorBoundaryParams> = ({
+     pageClasses = [ 'libraryPage' ]
+ }) => {
+     const error = useRouteError() as Error;
++    // A page opened before an update asks for code files that no longer exist:
++    // reload once to pick up the new version (see staleChunkReload in index.html).
++    const reloading = window.jellyfinCommunityReloadIfStale?.(error) === true;
+ 
+     useEffect(() => {
+-        loading.hide();
+-    }, []);
++        if (!reloading) loading.hide();
++    }, [ reloading ]);
++
++    if (reloading) return null;
+ 
+     return (
+         <Page
+diff --git a/src/global.d.ts b/src/global.d.ts
+index 83fce94a761ff529904e0a31ded4ae041303b975..1c7e81877ae16fbe008c79328407b106993aab43 100644
+--- a/src/global.d.ts
++++ b/src/global.d.ts
+@@ -6,6 +6,7 @@ export declare global {
+         Events: Events;
+         // eslint-disable-next-line @typescript-eslint/no-explicit-any
+         NativeShell: any;
++        jellyfinCommunityReloadIfStale?: (error: unknown) => boolean;
+         Loading: {
+             show();
+             hide();
+diff --git a/src/index.html b/src/index.html
+index 5559fae967ae6e2cec30b97e21d7f7a30a7a9aa3..98a7bbe07744e8024658d1aafcaeb343200a197c 100644
+--- a/src/index.html
++++ b/src/index.html
+@@ -85,6 +85,35 @@
+             left: 0;
+         }
+     </style>
++    <script id="staleChunkReload">
++        // After a new version is deployed, a page that was already open still asks
++        // for the old version's code files, which no longer exist ("ChunkLoadError").
++        // Reload once so the page picks up the new version. Plain ES5 on purpose.
++        (function () {
++            var key = 'jellyfinCommunityStaleReloadAt';
++            function isStale(error) {
++                if (!error) return false;
++                if (error.name === 'ChunkLoadError' || error.code === 'CSS_CHUNK_LOAD_FAILED') return true;
++                return /Loading (CSS )?chunk \S+ failed/i.test(String(error.message || error));
++            }
++            function reloadIfStale(error) {
++                if (!isStale(error)) return false;
++                if (navigator.onLine === false) return false;
++                var now = Date.now();
++                try {
++                    var last = Number(sessionStorage.getItem(key)) || 0;
++                    // Already reloaded in the last minute: something else is wrong, show the error.
++                    if (now - last < 60000) return false;
++                    sessionStorage.setItem(key, String(now));
++                } catch (e) { return false; }
++                location.reload();
++                return true;
++            }
++            window.jellyfinCommunityReloadIfStale = reloadIfStale;
++            window.addEventListener('unhandledrejection', function (event) { reloadIfStale(event.reason); });
++            window.addEventListener('error', function (event) { reloadIfStale(event.error); });
++        })();
++    </script>
+     <script id="tvErrorReporter">
+         // Old TV browsers fail silently. On TV clients, send uncaught errors to the
+         // community service so an administrator can read them. Plain ES5 on purpose:

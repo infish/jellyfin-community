@@ -1,0 +1,18 @@
+<div id="mediaReportsPage" data-role="page" class="page libraryPage communityPage mediaReportsPage" data-title="Reports">
+    <div class="mediaReportsHeading">
+        <h1>Reports</h1>
+        <label class="mediaReportsFilterLabel">Show
+            <select class="mediaReportsFilter" aria-label="Report status">
+                <option value="active" selected>Open and waiting</option>
+                <option value="open">Open</option>
+                <option value="waiting">Waiting on reporter</option>
+                <option value="fixed">Fixed</option>
+                <option value="closed">Closed</option>
+                <option value="all">All reports</option>
+            </select>
+        </label>
+    </div>
+    <p class="mediaReportsStatus" role="status"></p>
+    <div class="mediaReportsList"></div>
+    <button type="button" class="communityAction mediaReportsMore" hidden>Load more</button>
+</div>

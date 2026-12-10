@@ -1,0 +1,85 @@
+From: Jellyfin Household Maintainer <maintainer@localhost>
+Subject: [PATCH] Report crashes from TV clients
+
+On TV clients, send uncaught errors to the community service so an
+administrator can read them.
+---
+ src/index.html | 65 ++++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 65 insertions(+)
+
+diff --git a/src/index.html b/src/index.html
+index cf9c21ce165477faf5985072abc3860f369f124f..5559fae967ae6e2cec30b97e21d7f7a30a7a9aa3 100644
+--- a/src/index.html
++++ b/src/index.html
+@@ -85,6 +85,71 @@
+             left: 0;
+         }
+     </style>
++    <script id="tvErrorReporter">
++        // Old TV browsers fail silently. On TV clients, send uncaught errors to the
++        // community service so an administrator can read them. Plain ES5 on purpose:
++        // this runs before the app bundle, on browsers as old as Chrome 38.
++        (function () {
++            var ua = navigator.userAgent || '';
++            if (!/Web0S|webOS|Tizen|SmartTV|SMART-TV/i.test(ua)) return;
++            var queue = [];
++            var sent = 0;
++            var timer = null;
++            function token() {
++                try {
++                    var servers = JSON.parse(localStorage.getItem('jellyfin_credentials') || '{}').Servers || [];
++                    for (var i = 0; i < servers.length; i++) if (servers[i].AccessToken) return servers[i].AccessToken;
++                } catch (e) { /* no stored sign-in */ }
++                return null;
++            }
++            function flush() {
++                timer = null;
++                var auth = token();
++                if (!auth || !queue.length) { if (queue.length) timer = setTimeout(flush, 5000); return; }
++                var entries = queue.splice(0, 20);
++                try {
++                    var xhr = new XMLHttpRequest();
++                    xhr.open('POST', '/api/community/client-errors', true);
++                    xhr.setRequestHeader('Content-Type', 'application/json');
++                    xhr.setRequestHeader('Authorization', 'Bearer ' + auth);
++                    xhr.send(JSON.stringify({ userAgent: ua, page: String(location.hash || location.pathname).slice(0, 300), entries: entries }));
++                } catch (e) { /* reporting must never break the app */ }
++                if (queue.length) timer = setTimeout(flush, 2000);
++            }
++            function describe(value) {
++                if (value && value.stack) return String(value.stack);
++                if (value && value.message) return String(value.message);
++                try { return typeof value === 'string' ? value : JSON.stringify(value); } catch (e) { return String(value); }
++            }
++            function report(kind, message, stack, source) {
++                if (sent >= 60) return;
++                sent++;
++                queue.push({ kind: kind, message: String(message || '').slice(0, 1000), stack: String(stack || '').slice(0, 4000), source: source || '', at: new Date().toISOString() });
++                if (!timer) timer = setTimeout(flush, 2000);
++            }
++            window.addEventListener('error', function (event) {
++                var target = event.target;
++                if (target && target !== window && (target.src || target.href)) {
++                    report('error', 'Failed to load ' + (target.src || target.href), '', target.tagName);
++                    return;
++                }
++                report('error', event.message, event.error && event.error.stack, (event.filename || '') + ':' + event.lineno + ':' + event.colno);
++            }, true);
++            window.addEventListener('unhandledrejection', function (event) {
++                report('rejection', describe(event.reason), event.reason && event.reason.stack, '');
++            });
++            if (window.console && console.error) {
++                var original = console.error;
++                console.error = function () {
++                    var parts = [];
++                    for (var i = 0; i < arguments.length; i++) parts.push(describe(arguments[i]));
++                    report('console', parts.join(' '), '', '');
++                    return original.apply(console, arguments);
++                };
++            }
++            report('hello', 'Error reporter active', '', '');
++        })();
++    </script>
+ </head>
+ <body dir="ltr">
+     <div id="reactRoot">

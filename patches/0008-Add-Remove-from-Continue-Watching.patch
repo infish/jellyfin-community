@@ -1,0 +1,140 @@
+From: Jellyfin Household Maintainer <maintainer@localhost>
+Subject: [PATCH] Add Remove from Continue Watching
+
+Resets only the current user's resume point, from the item menu and the
+select-many menu.
+---
+ src/components/itemContextMenu.js         | 17 +++++++++++++
+ src/components/multiSelect/multiSelect.js | 31 +++++++++++++++++++++++
+ src/strings/cs.json                       |  4 ++-
+ src/strings/en-us.json                    |  4 ++-
+ 4 files changed, 54 insertions(+), 2 deletions(-)
+
+diff --git a/src/components/itemContextMenu.js b/src/components/itemContextMenu.js
+index 7b71363d13b2a63c5f70a05648515cd693776b6c..3f8696231ab4989be8871e9d5603c2a8cb5a271a 100644
+--- a/src/components/itemContextMenu.js
++++ b/src/components/itemContextMenu.js
+@@ -1,3 +1,4 @@
++import { removeFromContinueWatching } from './removeFromContinueWatching';
+ import { BaseItemKind } from '@jellyfin/sdk/lib/generated-client/models/base-item-kind';
+ import { getLibraryApi } from '@jellyfin/sdk/lib/utils/api/library-api';
+ 
+@@ -49,6 +50,14 @@ export async function getCommands(options) {
+ 
+     const commands = [];
+ 
++    if (item.MediaType === 'Video' && item.UserData?.PlaybackPositionTicks > 0 && user?.Id) {
++        commands.push({
++            name: globalize.translate('RemoveFromContinueWatching'),
++            id: 'removefromcontinuewatching',
++            icon: 'playlist_remove'
++        });
++    }
++
+     if (canPlay && item.MediaType !== 'Photo') {
+         if (options.play !== false) {
+             commands.push({
+@@ -394,6 +403,14 @@ function executeCommand(item, id, options) {
+     return new Promise(function (resolve, reject) {
+         // eslint-disable-next-line sonarjs/max-switch-cases
+         switch (id) {
++            case 'removefromcontinuewatching':
++                removeFromContinueWatching(api, itemId, apiClient.getCurrentUserId())
++                    .then(() => {
++                        toast(globalize.translate('RemovedFromContinueWatching'));
++                        getResolveFunction(resolve, id, true)();
++                    }, reject);
++                break;
++
+             case 'addtocollection':
+                 import('./collectionEditor/collectionEditor').then(({ default: CollectionEditor }) => {
+                     const collectionEditor = new CollectionEditor();
+diff --git a/src/components/multiSelect/multiSelect.js b/src/components/multiSelect/multiSelect.js
+index e6c560fcf9add0c87a0946c8c35c5e1ef91f6235..499f4e34314ec64fdcc0a11ed3b64987c30c5df5 100644
+--- a/src/components/multiSelect/multiSelect.js
++++ b/src/components/multiSelect/multiSelect.js
+@@ -15,6 +15,8 @@ import alert from '../alert';
+ import confirm from '../confirm/confirm';
+ import itemHelper from '../itemHelper';
+ import datetime from '../../scripts/datetime';
++import toast from '../toast/toast';
++import { removeFromContinueWatching } from '../removeFromContinueWatching';
+ 
+ let selectedItems = [];
+ let selectedElements = [];
+@@ -181,6 +183,23 @@ function deleteItems(apiClient, itemIds) {
+     });
+ }
+ 
++/** Clear the current user's resume point on each item, one at a time, then refresh the rows. */
++export async function removeAllFromContinueWatching(apiClient, itemIds) {
++    const api = ServerConnections.getApi(apiClient.serverId());
++    const userId = apiClient.getCurrentUserId();
++    try {
++        for (const itemId of itemIds) {
++            await removeFromContinueWatching(api, itemId, userId);
++        }
++        toast(globalize.translate('RemovedFromContinueWatching'));
++    } catch (err) {
++        console.error('[MultiSelect] failed to remove from Continue Watching', err);
++        await alertText(globalize.translate('ErrorDefault'));
++    } finally {
++        Events.trigger(document, EventType.REFRESH_NEEDED);
++    }
++}
++
+ function showMenuForSelectedItems(e) {
+     const apiClient = ServerConnections.currentApiClient();
+ 
+@@ -236,6 +255,14 @@ function showMenuForSelectedItems(e) {
+                 });
+             }
+ 
++            if (firstItem.MediaType === 'Video' && firstItem.UserData?.PlaybackPositionTicks > 0) {
++                menuItems.push({
++                    name: globalize.translate('RemoveFromContinueWatching'),
++                    id: 'removefromcontinuewatching',
++                    icon: 'playlist_remove'
++                });
++            }
++
+             menuItems.push({
+                 name: globalize.translate('MarkPlayed'),
+                 id: 'markplayed',
+@@ -314,6 +341,10 @@ function showMenuForSelectedItems(e) {
+                             case 'groupvideos':
+                                 combineVersions(apiClient, items);
+                                 break;
++                            case 'removefromcontinuewatching':
++                                removeAllFromContinueWatching(apiClient, items);
++                                hideSelections();
++                                break;
+                             case 'markplayed':
+                                 items.forEach(itemId => {
+                                     apiClient.markPlayed(apiClient.getCurrentUserId(), itemId);
+diff --git a/src/strings/cs.json b/src/strings/cs.json
+index 8f7d3d4a05d41a6b453fa5cd5b770cbcf06dd31e..ba9ee2efd0f2445899be31489eb490d2cfa7f4cf 100644
+--- a/src/strings/cs.json
++++ b/src/strings/cs.json
+@@ -1945,5 +1945,7 @@
+     "HlsAudioSeekStrategy": "Strategie pro vyhledávání v datových tocích HLS.",
+     "LabelHlsAudioSeekStrategy": "Strategie vyhledávání v audiu.",
+     "MessageForgotPasswordRedirect": "Byli jste přesměrováni na stránku externího poskytovatele za účelem resetování hesla.",
+-    "MessageItemMetadataLocked": "Metadata této položky jsou uzamčena. Odemkněte je před použitím funkce Identifikovat."
++    "MessageItemMetadataLocked": "Metadata této položky jsou uzamčena. Odemkněte je před použitím funkce Identifikovat.",
++    "RemoveFromContinueWatching": "Odebrat z Pokračovat ve sledování",
++    "RemovedFromContinueWatching": "Odebráno z Pokračovat ve sledování"
+ }
+diff --git a/src/strings/en-us.json b/src/strings/en-us.json
+index 596b96f708af831178fc746da0e125300eaa9980..8f31f3c788b4462d7c26b86aa158ba9022d80f12 100755
+--- a/src/strings/en-us.json
++++ b/src/strings/en-us.json
+@@ -1945,5 +1945,7 @@
+     "LabelPlayerSizes": "Player sizes",
+     "LabelPlaybackQuality": "Frame dropped / corrupted",
+     "AudioLanguages": "Audio languages",
+-    "SubtitleLanguages": "Subtitle languages"
++    "SubtitleLanguages": "Subtitle languages",
++    "RemoveFromContinueWatching": "Remove from Continue Watching",
++    "RemovedFromContinueWatching": "Removed from Continue Watching"
+ }

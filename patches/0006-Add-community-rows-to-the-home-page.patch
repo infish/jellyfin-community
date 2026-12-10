@@ -1,0 +1,108 @@
+From: Jellyfin Household Maintainer <maintainer@localhost>
+Subject: [PATCH] Add community rows to the home page
+
+Community and request previews, shared row order (collections last), and
+the What's new popup.
+---
+ src/apps/legacy/controllers/hometab.js      | 26 +++++++++++++++++++++
+ src/components/homesections/homesections.js |  4 ++++
+ 2 files changed, 30 insertions(+)
+
+diff --git a/src/apps/legacy/controllers/hometab.js b/src/apps/legacy/controllers/hometab.js
+index 4f73a82d299c328ef4170c10c20c2fe939b90419..ff352d57348637915d1b6b8346e66a73927e2f86 100644
+--- a/src/apps/legacy/controllers/hometab.js
++++ b/src/apps/legacy/controllers/hometab.js
+@@ -1,7 +1,12 @@
++import { arrangeHomeSections } from 'scripts/community/homeOrder';
++import { householdFeaturesEnabled } from 'scripts/community/clientCompatibility';
+ import * as userSettings from 'scripts/settings/userSettings';
+ import focusManager from 'components/focusManager';
+ import homeSections from 'components/homesections/homesections';
+ import { ServerConnections } from 'lib/jellyfin-apiclient';
++import { CommunityPreview } from 'scripts/community/preview';
++import { RequestBoardPreview } from 'scripts/community/requestBoard';
++import { showAnnouncementOnce } from 'scripts/community/announcement';
+ 
+ import 'elements/emby-itemscontainer/emby-itemscontainer';
+ 
+@@ -11,13 +16,23 @@ class HomeTab {
+         this.params = params;
+         this.apiClient = ServerConnections.currentApiClient();
+         this.sectionsContainer = view.querySelector('.sections');
++        if (householdFeaturesEnabled()) {
++            this.communityContainer = document.createElement('section');
++            this.communityContainer.className = 'verticalSection communityPreview';
++            this.communityPreview = new CommunityPreview(this.communityContainer);
++            this.requestContainer=document.createElement('section');
++            this.requestPreview=new RequestBoardPreview(this.requestContainer);
++        }
+         view.querySelector('.sections').addEventListener('settingschange', onHomeScreenSettingsChanged.bind(this));
+     }
+     onResume(options) {
++        if (this.communityPreview) void showAnnouncementOnce();
+         if (this.sectionsRendered) {
+             const sectionsContainer = this.sectionsContainer;
+ 
+             if (sectionsContainer) {
++                this.communityPreview?.resume();
++                this.requestPreview?.resume();
+                 return homeSections.resume(sectionsContainer, options);
+             }
+ 
+@@ -31,6 +46,11 @@ class HomeTab {
+         return apiClient.getCurrentUser()
+             .then(user => homeSections.loadSections(view.querySelector('.sections'), apiClient, user, userSettings))
+             .then(() => {
++                if (this.requestContainer) {
++                    arrangeHomeSections(this.sectionsContainer, this.requestContainer, this.communityContainer);
++                }
++                this.communityPreview?.resume();
++                this.requestPreview?.resume();
+                 if (options.autoFocus) {
+                     focusManager.autoFocus(view);
+                 }
+@@ -44,12 +64,18 @@ class HomeTab {
+         if (sectionsContainer) {
+             homeSections.pause(sectionsContainer);
+         }
++        this.communityPreview?.pause();
++        this.requestPreview?.pause();
+     }
+     destroy() {
+         this.view = null;
+         this.params = null;
+         this.apiClient = null;
+         this.destroyHomeSections();
++        this.communityPreview?.destroy();
++        this.requestPreview?.destroy();
++        this.communityPreview = null;
++        this.communityContainer = null;
+         this.sectionsContainer = null;
+     }
+     destroyHomeSections() {
+diff --git a/src/components/homesections/homesections.js b/src/components/homesections/homesections.js
+index 1a0363757afc663a10a1dbb248e4bd3bf481dfaa..9f6a5f39352fc70b9548d35f1c9ac633d5969b38 100644
+--- a/src/components/homesections/homesections.js
++++ b/src/components/homesections/homesections.js
+@@ -1,3 +1,5 @@
++import { householdFeaturesEnabled } from 'scripts/community/clientCompatibility';
++import { collectionsLast } from 'scripts/community/homeOrder';
+ import layoutManager from 'components/layoutManager';
+ import { DEFAULT_SECTIONS, HomeSectionType } from 'constants/homeSectionType';
+ import { getUserViewsQuery } from 'hooks/api/useUserViews';
+@@ -62,6 +64,7 @@ export function loadSections(elem, apiClient, user, userSettings) {
+         .fetchQuery(getUserViewsQuery(api, { userId }))
+         .then(result => result.Items || [])
+         .then(function (userViews) {
++            if (householdFeaturesEnabled()) userViews = collectionsLast(userViews);
+             let html = '';
+ 
+             if (userViews.length) {
+@@ -140,6 +143,7 @@ export function resume(elem, options) {
+ 
+ function loadSection(page, apiClient, user, userSettings, userViews, section, index) {
+     const elem = page.querySelector('.section' + index);
++    elem.dataset.homeSection = section;
+     const options = { enableOverflow: enableScrollX() };
+ 
+     switch (section) {

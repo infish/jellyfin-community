@@ -4,7 +4,8 @@ This is an unofficial Jellyfin Web customization, not a Jellyfin-endorsed produc
 
 Jellyfin Web is copyright its original contributors and licensed under
 GPL-2.0-or-later. Its copyright notices and licence are retained in the fetched
-source. Our modifications are recorded in `patches/`, and are distributed under
+source. Our modifications are recorded in `web/` (new files) and `patches/` (edits to
+Jellyfin Web files), and are distributed under
 GPL-2.0-or-later. The original backend, deployment files and documentation in this
 repository are also licensed under GPL-2.0-or-later. See `LICENSE`.
 
@@ -13,7 +14,7 @@ Jellyfin Web: https://github.com/jellyfin/jellyfin-web
 Each published container release must have matching, downloadable source assets
 at https://github.com/infish/jellyfin-community/releases. These include the
 modified web tree, installed web dependency sources, lockfiles, and an archive
-of this repository containing the patch, backend and build/deployment scripts.
+of this repository containing our web files and patches, backend and build/deployment scripts.
 A patch by itself is not the complete corresponding source. Backend dependency
 sources are included in a separate archive. Preserve these assets while the
 associated images are distributed.

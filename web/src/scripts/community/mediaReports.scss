@@ -1,0 +1,147 @@
+.mediaReportDialog {
+    box-sizing: border-box;
+    width: min(32rem, calc(100vw - 2rem));
+    max-height: calc(100vh - 2rem);
+    border: 1px solid currentColor;
+    border-radius: .65rem;
+    background: var(--theme-dialog-background, #242424);
+    color: var(--theme-text-color, #fff);
+    padding: 1.2rem;
+
+    &::backdrop {
+        background: rgb(0 0 0 / 65%);
+    }
+}
+
+.mediaReportHeading, .mediaReportActions {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: .65rem;
+}
+
+.mediaReportHeading h2 { margin: 0; }
+.mediaReportActions { justify-content: flex-end; flex-wrap: wrap; }
+.mediaReportClose { background: transparent; border: 0; color: inherit; font-size: 1.5rem; cursor: pointer; }
+.mediaReportItem { margin: .5rem 0 1rem; }
+.mediaReportDialog textarea {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    font: inherit;
+    color: inherit;
+    background: rgb(0 0 0 / 24%);
+    padding: .65rem;
+    border: 1px solid currentColor;
+    border-radius: .35rem;
+    margin: .45rem 0 .85rem;
+    resize: vertical;
+}
+.mediaReportError { color: #ff9e9e; }
+.mediaReportError:empty, .mediaReportPreviews:empty, .mediaReportsStatus:empty { display: none; }
+.mediaReportPreviews, .mediaReportsScreenshots {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .65rem;
+    margin: .7rem 0;
+    padding: 0;
+    list-style: none;
+}
+.mediaReportPreviews li { position: relative; }
+.mediaReportPreviews img { display: block; width: 6rem; height: 4rem; object-fit: contain; }
+.mediaReportPreviews button {
+    position: absolute;
+    inset: .2em .2em auto auto;
+    border: 0;
+    border-radius: 50%;
+    background: rgb(0 0 0 / 82%);
+    color: #fff;
+    cursor: pointer;
+}
+.mediaReportsPage h1 { margin-block: 0 1rem; }
+.mediaReportsList { display: grid; gap: .8rem; }
+.mediaReportsCard {
+    padding: 1rem;
+    border-radius: .5rem;
+    background: rgb(128 128 128 / 14%);
+    overflow-wrap: anywhere;
+}
+.mediaReportsCard h2 { margin: 0; font-size: 1.14rem; }
+.mediaReportsMessage { white-space: pre-wrap; }
+.mediaReportsScreenshots img { display: block; max-width: min(100%, 15rem); max-height: 9rem; }
+.mediaReportsMore { margin-top: 1rem; }
+.mediaReportSent {
+    position: fixed;
+    z-index: 1400;
+    inset: auto 1rem 1rem auto;
+    background: #242424;
+    color: #fff;
+    padding: .75rem 1rem;
+    border-radius: .35rem;
+}
+.mediaReportsHeading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: .65rem;
+    margin-bottom: 1rem;
+
+    h1 { margin: 0; }
+}
+.mediaReportsFilterLabel { display: flex; align-items: center; gap: .5rem; }
+.mediaReportsFilter {
+    font: inherit;
+    color: inherit;
+    background: rgb(0 0 0 / 24%);
+    border: 1px solid rgb(255 255 255 / 22%);
+    border-radius: .35rem;
+    padding: .35rem .5rem;
+}
+.mediaReportsStatusChip {
+    display: inline-block;
+    vertical-align: middle;
+    margin-inline-start: .35rem;
+    padding: .1rem .5rem;
+    border-radius: 1rem;
+    font-size: .75rem;
+    font-weight: 600;
+    background: rgb(255 255 255 / 12%);
+}
+.mediaReportsStatus-open { background: rgb(0 164 220 / 30%); }
+.mediaReportsStatus-waiting { background: rgb(255 179 0 / 30%); }
+.mediaReportsStatus-fixed { background: rgb(76 175 80 / 30%); }
+.mediaReportsStatus-closed { opacity: .75; }
+.mediaReportsUnread {
+    display: inline-block;
+    vertical-align: middle;
+    padding: .1rem .5rem;
+    border-radius: 1rem;
+    font-size: .75rem;
+    font-weight: 600;
+    background: #00a4dc;
+    color: #fff;
+}
+.mediaReportsToggle { margin-top: .4rem; }
+.mediaReportsThread { margin-top: .8rem; }
+.mediaReportsEvents { list-style: none; margin: 0 0 .8rem; padding: 0; display: grid; gap: .6rem; }
+.mediaReportsEvent {
+    padding: .5rem .75rem;
+    border-inline-start: 3px solid rgb(255 255 255 / 25%);
+
+    p { margin: .2rem 0; }
+}
+.mediaReportsEventAdmin { border-inline-start-color: #00a4dc; }
+.mediaReportsReply textarea {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    font: inherit;
+    color: inherit;
+    background: rgb(0 0 0 / 24%);
+    padding: .65rem;
+    border: 1px solid rgb(255 255 255 / 22%);
+    border-radius: .35rem;
+    resize: vertical;
+}
+.mediaReportsReply .communityError:empty { display: none; }
