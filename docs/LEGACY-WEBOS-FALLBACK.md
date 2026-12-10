@@ -32,7 +32,7 @@ Fix: DOMPurify is added to the transpiled package list, keeping the 3.x security
 
 ### DOMPurify 3 at runtime
 
-The TV crash reporter (below) showed `TypeError: Illegal invocation` inside DOMPurify 3's `sanitize` when the details page cleans the overview text, so the page never finished loading and Play did nothing. DOMPurify 3 does not run on Chromium 38 even when transpiled. All app imports now go through `src/scripts/dompurify.js`, which tries DOMPurify 3 once and falls back to DOMPurify 2.5.9 (installed as the alias `dompurify-legacy`, the version stock Jellyfin 12.0 ships) only if that throws. Every other browser keeps 3.x.
+The TV crash reporter (below) showed `TypeError: Illegal invocation` inside DOMPurify 3's `sanitize` when the details page cleans the overview text, so the page never finished loading and Play did nothing. DOMPurify 3 does not run on Chromium 38 even when transpiled. All app imports now go through `src/scripts/dompurify.js`, which tries DOMPurify 3 once and falls back to DOMPurify 2.5.9 (installed as the alias `dompurify-legacy`, the version stock Jellyfin 12.0 to 12.4 ships) only if that throws. Every other browser keeps 3.x.
 
 ## TV crash reports
 

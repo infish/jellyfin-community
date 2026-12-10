@@ -40,7 +40,7 @@ inside Jellyfin Web.
 2. In `upstream/jellyfin-web/`, edit the Jellyfin file.
 3. Fold the edit into that feature's commit, for example for Continue Watching:
    `git commit -a --fixup=":/Add Remove from Continue Watching"` then
-   `git rebase -i --autosquash 0e83c6a724b31f3e9b5a499244331a288c060a4a`.
+   `git rebase -i --autosquash 0a580ce8df89282dfd120b6d5efb8e106da23bd5`.
    A brand-new feature gets its own new commit instead (`git commit -a`).
 4. `sh scripts/save-web.sh` writes every commit back into `patches/` and copies
    our own files back into `web/`.

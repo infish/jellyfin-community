@@ -6,7 +6,7 @@
 # (see docs/WEB-CHANGES.md). New files of our own: create them in web/ directly.
 set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-base=0e83c6a724b31f3e9b5a499244331a288c060a4a
+base=0a580ce8df89282dfd120b6d5efb8e106da23bd5
 target="$root/upstream/jellyfin-web"
 own=$(git -C "$target" rev-list --reverse "$base..HEAD" | head -n 1)
 test "$(git -C "$target" log -1 --format=%s "$own")" = 'Add community files from web/' || {

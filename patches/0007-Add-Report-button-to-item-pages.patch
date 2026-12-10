@@ -24,7 +24,7 @@ index 36da0671f84d8c30f876ff8124036d6470506074..ec31876c0c47e968714559ad0d2de555
                          <div class="detailButton-content">
                              <span class="material-icons detailButton-icon more_vert" aria-hidden="true"></span>
 diff --git a/src/apps/legacy/controllers/itemDetails/index.js b/src/apps/legacy/controllers/itemDetails/index.js
-index b2f7a3eab3f062291a63bd5bf5e3598c87cbad5d..b89cb7ef43686f3a61d506bc276a8b0f8460b559 100755
+index 366e9b978364683c1c981c48a8e6a8ef00b8f27c..1f273e5e790d3b72ad0b9575495dcece8ed99b8e 100755
 --- a/src/apps/legacy/controllers/itemDetails/index.js
 +++ b/src/apps/legacy/controllers/itemDetails/index.js
 @@ -31,6 +31,7 @@ import { ItemAction } from 'constants/itemAction';
@@ -35,7 +35,7 @@ index b2f7a3eab3f062291a63bd5bf5e3598c87cbad5d..b89cb7ef43686f3a61d506bc276a8b0f
  import datetime from 'scripts/datetime';
  import dom from 'utils/dom';
  import { renderComponent } from 'utils/reactUtils';
-@@ -1921,11 +1922,14 @@ export default function (view, params) {
+@@ -1931,11 +1932,14 @@ export default function (view, params) {
  
      function reload(instance, page, pageParams) {
          loading.show();
@@ -50,7 +50,7 @@ index b2f7a3eab3f062291a63bd5bf5e3598c87cbad5d..b89cb7ef43686f3a61d506bc276a8b0f
              reloadFromItem(instance, page, pageParams, item, user);
          }).catch((error) => {
              console.error('failed to get item or current user: ', error);
-@@ -2095,6 +2099,7 @@ export default function (view, params) {
+@@ -2105,6 +2109,7 @@ export default function (view, params) {
      }
  
      let currentItem;
@@ -58,7 +58,7 @@ index b2f7a3eab3f062291a63bd5bf5e3598c87cbad5d..b89cb7ef43686f3a61d506bc276a8b0f
      const self = this;
  
      function init() {
-@@ -2110,6 +2115,9 @@ export default function (view, params) {
+@@ -2120,6 +2125,9 @@ export default function (view, params) {
          bindAll(view, '.btnCancelSeriesTimer', 'click', onCancelSeriesTimerClick);
          bindAll(view, '.btnCancelTimer', 'click', onCancelTimerClick);
          bindAll(view, '.btnDownload', 'click', onDownloadClick);
@@ -68,7 +68,7 @@ index b2f7a3eab3f062291a63bd5bf5e3598c87cbad5d..b89cb7ef43686f3a61d506bc276a8b0f
          view.querySelector('.trackSelections').addEventListener('submit', onTrackSelectionsSubmit);
          view.querySelector('.btnSplitVersions').addEventListener('click', function () {
              splitVersions(self, view, apiClient, params);
-@@ -2146,6 +2154,7 @@ export default function (view, params) {
+@@ -2156,6 +2164,7 @@ export default function (view, params) {
              itemShortcuts.on(view.querySelector('.nameContainer'));
          });
          view.addEventListener('viewbeforehide', function () {
