@@ -34,15 +34,15 @@ with two-way report tickets and a one-time What's new popup.
  src/scripts/community/analytics.js            |  560 ++++
  src/scripts/community/analytics.scss          |  119 +
  src/scripts/community/analytics.test.ts       |  175 +
- src/scripts/community/announcement.js         |   75 +
- src/scripts/community/announcement.test.ts    |   81 +
- src/scripts/community/announcementAdmin.js    |  140 +
+ src/scripts/community/announcement.js         |  101 +
+ src/scripts/community/announcement.test.ts    |   94 +
+ src/scripts/community/announcementAdmin.js    |  185 ++
  src/scripts/community/api.js                  |   77 +
  src/scripts/community/chat.js                 |  266 ++
  src/scripts/community/chat.test.ts            |   70 +
  src/scripts/community/clientCompatibility.js  |    5 +
  .../community/clientCompatibility.test.ts     |   37 +
- src/scripts/community/community.scss          |  222 ++
+ src/scripts/community/community.scss          |  224 ++
  src/scripts/community/emojiDisplay.js         |   30 +
  src/scripts/community/emojiDisplay.test.ts    |   13 +
  src/scripts/community/emojiPicker.js          |   83 +
@@ -74,7 +74,7 @@ with two-way report tickets and a one-time What's new popup.
  src/scripts/libraryMenu.js                    |   20 +
  src/strings/cs.json                           |    4 +-
  src/strings/en-us.json                        |    4 +-
- 70 files changed, 6504 insertions(+), 1199 deletions(-)
+ 70 files changed, 6590 insertions(+), 1199 deletions(-)
  create mode 100644 src/apps/legacy/controllers/analytics.html
  create mode 100644 src/apps/legacy/controllers/analytics.js
  create mode 100644 src/apps/legacy/controllers/community.html
@@ -7324,12 +7324,12 @@ index 0000000000000000000000000000000000000000..d1c385680a3c1620d4c2c2b6196d9dd1
 +});
 diff --git a/src/scripts/community/announcement.js b/src/scripts/community/announcement.js
 new file mode 100644
-index 0000000000000000000000000000000000000000..d10d9aa9f8339ce9871dc0bfd6ead1849f7825ef
+index 0000000000000000000000000000000000000000..d0344d072a03399ac3d3e0b551f5637db6ad508a
 --- /dev/null
 +++ b/src/scripts/community/announcement.js
-@@ -0,0 +1,75 @@
+@@ -0,0 +1,101 @@
 +import { householdFeaturesEnabled } from './clientCompatibility';
-+import { communityFetch } from './api';
++import { communityFetch, communityImage } from './api';
 +import './community.scss';
 +
 +/* eslint-disable @stylistic/max-statements-per-line */
@@ -7346,18 +7346,37 @@ index 0000000000000000000000000000000000000000..d10d9aa9f8339ce9871dc0bfd6ead184
 +
 +/**
 + * Builds the popup. Text is always inserted as plain text.
-+ * @param {{id: string, title: string, body: string, button: {label: string, path: string}|null}} announcement
++ * @param {{id: string, title: string, body: string, closeLabel?: string, images?: Array<string|Blob>,
++ *   button: {label: string, path: string}|null}} announcement
 + * @param {{onClose: () => void, preview?: boolean}} options
 + */
 +export function announcementDialog(announcement, { onClose, preview = false }) {
 +    const root = element('dialog', 'communityAnnouncementDialog');
 +    root.setAttribute('aria-labelledby', 'communityAnnouncementTitle');
-+    const badge = element('p', 'communityAnnouncementBadge', preview ? "What's new · preview" : "What's new");
 +    const title = element('h2', '', announcement.title);
 +    title.id = 'communityAnnouncementTitle';
 +    const body = element('p', 'communityAnnouncementBody', announcement.body);
++    const images = element('div', 'communityAnnouncementImages');
++    const objectUrls = [];
++    for (const source of announcement.images || []) {
++        const image = element('img');
++        image.alt = '';
++        image.decoding = 'async';
++        images.append(image);
++        if (source instanceof Blob) {
++            image.src = URL.createObjectURL(source);
++            objectUrls.push(image.src);
++        } else {
++            communityImage(source.replace(/^\/api\/community/, ''))
++                .then(blob => {
++                    image.src = URL.createObjectURL(blob);
++                    objectUrls.push(image.src);
++                })
++                .catch(() => image.remove());
++        }
++    }
 +    const buttons = element('div', 'communityAnnouncementButtons');
-+    const close = element('button', 'communityAnnouncementClose', 'Got it');
++    const close = element('button', 'communityAnnouncementClose', announcement.closeLabel || 'Got it');
 +    close.type = 'button';
 +    close.addEventListener('click', () => root.close());
 +    if (announcement.button) {
@@ -7371,9 +7390,16 @@ index 0000000000000000000000000000000000000000..d10d9aa9f8339ce9871dc0bfd6ead184
 +    } else {
 +        buttons.append(close);
 +    }
-+    root.append(badge, title, body, buttons);
++    if (preview) root.append(element('p', 'communityAnnouncementBadge', 'Preview'));
++    root.append(title, body);
++    if (images.childElementCount) root.append(images);
++    root.append(buttons);
 +    root.addEventListener('click', event => { if (event.target === root) root.close(); });
-+    root.addEventListener('close', () => { root.remove(); onClose(); }, { once: true });
++    root.addEventListener('close', () => {
++        for (const url of objectUrls) URL.revokeObjectURL(url);
++        root.remove();
++        onClose();
++    }, { once: true });
 +    return root;
 +}
 +
@@ -7405,13 +7431,13 @@ index 0000000000000000000000000000000000000000..d10d9aa9f8339ce9871dc0bfd6ead184
 +/* eslint-enable @stylistic/max-statements-per-line */
 diff --git a/src/scripts/community/announcement.test.ts b/src/scripts/community/announcement.test.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..d4d5bf299940721a51eb0e6e083f6d5867474072
+index 0000000000000000000000000000000000000000..359cdf62c8a64f18b9d710989b49991c664cf484
 --- /dev/null
 +++ b/src/scripts/community/announcement.test.ts
-@@ -0,0 +1,81 @@
+@@ -0,0 +1,94 @@
 +import { afterEach, expect, test, vi } from 'vitest';
-+vi.mock('./api', () => ({ communityFetch: vi.fn() }));
-+import { communityFetch } from './api';
++vi.mock('./api', () => ({ communityFetch: vi.fn(), communityImage: vi.fn() }));
++import { communityFetch, communityImage } from './api';
 +import { showAnnouncementOnce } from './announcement';
 +import { AnnouncementAdmin, SUGGESTED_ANNOUNCEMENT } from './announcementAdmin';
 +
@@ -7435,10 +7461,15 @@ index 0000000000000000000000000000000000000000..d4d5bf299940721a51eb0e6e083f6d58
 +
 +const announcement = {
 +    id: '11111111-2222-3333-4444-555555555555', title: 'New: reports', body: '<b>Plain</b>\nsecond line',
-+    button: { action: 'my-reports', label: 'Show me', path: '#/my-reports' }
++    button: { action: 'my-reports', label: 'Moje hlášení', path: '#/my-reports' },
++    closeLabel: 'Rozumím',
++    images: ['/api/community/announcements/11111111-2222-3333-4444-555555555555/images/0']
 +};
 +
 +test('shows the announcement as plain text and remembers the dismissal', async () => {
++    URL.createObjectURL = vi.fn(() => 'blob:screenshot');
++    URL.revokeObjectURL = vi.fn();
++    vi.mocked(communityImage).mockResolvedValue(new Blob(['x'], { type: 'image/png' }));
 +    vi.mocked(communityFetch).mockImplementation(async path => (path === '/announcements/current' ? { announcement } : { ok: true }));
 +    await showAnnouncementOnce();
 +    const dialog = document.querySelector('.communityAnnouncementDialog') as HTMLDialogElement;
@@ -7446,6 +7477,10 @@ index 0000000000000000000000000000000000000000..d4d5bf299940721a51eb0e6e083f6d58
 +    expect(dialog.querySelector('h2')?.textContent).toBe('New: reports');
 +    expect(dialog.querySelector('.communityAnnouncementBody')?.textContent).toBe('<b>Plain</b>\nsecond line');
 +    expect(dialog.querySelector('b')).toBeNull();
++    expect(dialog.querySelector('.communityAnnouncementClose')?.textContent).toBe('Rozumím');
++    expect(dialog.querySelector('.communityAnnouncementGo')?.textContent).toBe('Moje hlášení');
++    expect(communityImage).toHaveBeenCalledWith('/announcements/11111111-2222-3333-4444-555555555555/images/0');
++    await vi.waitFor(() => expect(dialog.querySelector('img')?.getAttribute('src')).toBe('blob:screenshot'));
 +
 +    // A second home visit while it is open does not stack another popup.
 +    await showAnnouncementOnce();
@@ -7487,15 +7522,19 @@ index 0000000000000000000000000000000000000000..d4d5bf299940721a51eb0e6e083f6d58
 +    await vi.waitFor(() => expect(container.textContent).toContain('Seen by 1 of 2'));
 +    expect(container.textContent).toContain('Not seen yet: Ben');
 +    expect(communityFetch).toHaveBeenCalledWith('/announcements', {
-+        method: 'POST', body: JSON.stringify({ title: SUGGESTED_ANNOUNCEMENT.title, body: SUGGESTED_ANNOUNCEMENT.body, action: 'my-reports' })
++        method: 'POST',
++        body: JSON.stringify({
++            title: SUGGESTED_ANNOUNCEMENT.title, body: SUGGESTED_ANNOUNCEMENT.body, action: 'my-reports',
++            buttonLabel: 'Moje hlášení', closeLabel: 'Rozumím', images: []
++        })
 +    });
 +});
 diff --git a/src/scripts/community/announcementAdmin.js b/src/scripts/community/announcementAdmin.js
 new file mode 100644
-index 0000000000000000000000000000000000000000..ae15f4292c65c9d35afb255aafb3fa1421c41351
+index 0000000000000000000000000000000000000000..87666b0fa6a689955ec537ba86df87d680a60480
 --- /dev/null
 +++ b/src/scripts/community/announcementAdmin.js
-@@ -0,0 +1,140 @@
+@@ -0,0 +1,185 @@
 +import { communityFetch } from './api';
 +import { announcementDialog } from './announcement';
 +
@@ -7511,10 +7550,23 @@ index 0000000000000000000000000000000000000000..ae15f4292c65c9d35afb255aafb3fa14
 +const BUTTON_PATHS = { 'my-reports': '#/my-reports', community: '#/community', 'request-media': '#/request-media' };
 +
 +export const SUGGESTED_ANNOUNCEMENT = {
-+    title: 'New: report a problem with a title',
-+    body: 'Wrong subtitles, bad audio, a broken file? Open the movie or episode and press the flag (Report) button on its page.\n\nYou can follow replies and see when it is fixed under My reports in the side menu.',
-+    action: 'my-reports'
++    title: 'Novinka: nahlaste problém s filmem nebo dílem',
++    body: 'Nejdou titulky, je špatný zvuk nebo se video nepřehraje? Dejte mi vědět přímo tady:\n\n1. Otevřete film nebo díl a klikněte na vlaječku.\n2. Napište, co je špatně, a klikněte na „Send“.\n\nAž odpovím, uvidíte to pod tlačítkem „Moje hlášení“ níže, nebo nahoře v liště („My reports“).',
++    action: 'my-reports',
++    buttonLabel: 'Moje hlášení',
++    closeLabel: 'Rozumím'
 +};
++const MAX_IMAGES = 3;
++const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
++
++function readBase64(file) {
++    return new Promise((resolve, reject) => {
++        const reader = new FileReader();
++        reader.onload = () => resolve(String(reader.result).split(',')[1] || '');
++        reader.onerror = () => reject(new Error(`Could not read ${file.name}.`));
++        reader.readAsDataURL(file);
++    });
++}
 +
 +function element(tag, className, text) {
 +    const node = document.createElement(tag);
@@ -7572,7 +7624,10 @@ index 0000000000000000000000000000000000000000..ae15f4292c65c9d35afb255aafb3fa14
 +
 +    renderForm(current) {
 +        const form = element('form', 'communityAnnouncementForm');
-+        const draft = current ? { title: current.title, body: current.body, action: current.button?.action || 'none' } : SUGGESTED_ANNOUNCEMENT;
++        const draft = current ? {
++            title: current.title, body: current.body, action: current.button?.action || 'none',
++            buttonLabel: current.button?.label || '', closeLabel: current.closeLabel || ''
++        } : SUGGESTED_ANNOUNCEMENT;
 +        const title = element('input');
 +        title.name = 'title'; title.maxLength = 80; title.required = true; title.value = draft.title; title.id = 'communityAnnouncementTitleInput';
 +        const body = element('textarea');
@@ -7585,16 +7640,36 @@ index 0000000000000000000000000000000000000000..ae15f4292c65c9d35afb255aafb3fa14
 +            option.selected = value === draft.action;
 +            action.append(option);
 +        }
++        const buttonLabel = element('input');
++        buttonLabel.name = 'buttonLabel'; buttonLabel.maxLength = 30; buttonLabel.value = draft.buttonLabel || ''; buttonLabel.id = 'communityAnnouncementButtonLabelInput';
++        buttonLabel.placeholder = 'Default: Show me';
++        const closeLabel = element('input');
++        closeLabel.name = 'closeLabel'; closeLabel.maxLength = 30; closeLabel.value = draft.closeLabel || ''; closeLabel.id = 'communityAnnouncementCloseLabelInput';
++        closeLabel.placeholder = 'Default: Got it';
++        const images = element('input');
++        images.type = 'file'; images.name = 'images'; images.multiple = true; images.accept = 'image/png,image/jpeg,image/webp';
++        images.id = 'communityAnnouncementImagesInput';
++        const imageHelp = element('p', 'communityMuted', `Up to ${MAX_IMAGES} screenshots, 2 MB each. They show under the message in this order.`);
 +        const label = (input, text) => { const node = element('label', '', text); node.htmlFor = input.id; return node; };
 +        const status = element('p', 'communityError');
 +        status.setAttribute('role', 'status');
 +        const preview = element('button', 'communityAction', 'Preview');
 +        preview.type = 'button';
++        const chosenImages = () => {
++            const files = [...images.files];
++            if (files.length > MAX_IMAGES) throw new Error(`Choose up to ${MAX_IMAGES} images.`);
++            const large = files.find(file => file.size > MAX_IMAGE_BYTES);
++            if (large) throw new Error(`${large.name} is larger than 2 MB.`);
++            return files;
++        };
 +        preview.addEventListener('click', () => {
 +            const value = action.value;
++            let files;
++            try { files = chosenImages(); status.textContent = ''; } catch (error) { status.textContent = error.message; return; }
 +            const popup = announcementDialog({
 +                id: 'preview', title: title.value.trim() || 'Title', body: body.value.trim() || 'Message',
-+                button: BUTTON_LABELS[value] ? { label: BUTTON_LABELS[value], path: BUTTON_PATHS[value] } : null
++                closeLabel: closeLabel.value.trim() || 'Got it', images: files,
++                button: BUTTON_LABELS[value] ? { label: buttonLabel.value.trim() || BUTTON_LABELS[value], path: BUTTON_PATHS[value] } : null
 +            }, { onClose: () => { /* nothing to save for a preview */ }, preview: true });
 +            document.body.append(popup);
 +            popup.showModal();
@@ -7603,11 +7678,20 @@ index 0000000000000000000000000000000000000000..ae15f4292c65c9d35afb255aafb3fa14
 +        publish.type = 'submit';
 +        form.addEventListener('submit', event => {
 +            event.preventDefault();
-+            void this.publish({ title: title.value, body: body.value, action: action.value }, status);
++            void (async () => {
++                let encoded;
++                try { encoded = await Promise.all(chosenImages().map(readBase64)); } catch (error) { status.textContent = error.message; return; }
++                await this.publish({
++                    title: title.value, body: body.value, action: action.value,
++                    buttonLabel: buttonLabel.value, closeLabel: closeLabel.value, images: encoded
++                }, status);
++            })();
 +        });
 +        const buttons = element('div', 'communityAnnouncementButtons');
 +        buttons.append(preview, publish);
-+        form.append(label(title, 'Title'), title, label(body, 'Message'), body, label(action, 'Button'), action, buttons, status);
++        form.append(label(title, 'Title'), title, label(body, 'Message'), body, label(images, 'Screenshots'), images, imageHelp,
++            label(action, 'Button'), action, label(buttonLabel, 'Button text'), buttonLabel,
++            label(closeLabel, 'Close button text'), closeLabel, buttons, status);
 +        return form;
 +    }
 +
@@ -8123,10 +8207,10 @@ index 0000000000000000000000000000000000000000..7ee1c4df38f3e7c3aa803ede89d2463f
 +});
 diff --git a/src/scripts/community/community.scss b/src/scripts/community/community.scss
 new file mode 100644
-index 0000000000000000000000000000000000000000..79cdf9e57b8953d2881d4ac7804b15b65bf3acb3
+index 0000000000000000000000000000000000000000..7ffdf6db431f697a807f4704da31fb46d8b34263
 --- /dev/null
 +++ b/src/scripts/community/community.scss
-@@ -0,0 +1,222 @@
+@@ -0,0 +1,224 @@
 +.communityPresenceButton { width: auto !important; min-width: 3.2em; gap: .2em; padding-inline: .65em !important; }
 +.communityPresenceButton.communityUnavailable { opacity: .55; }
 +.communityPresenceLabel { font-size: .86em; }
@@ -8334,7 +8418,7 @@ index 0000000000000000000000000000000000000000..79cdf9e57b8953d2881d4ac7804b15b6
 +
 +.communityChatDock.communityChatPlayback.communityChatControlsHidden .communityChatLauncher { opacity: 0; visibility: hidden; pointer-events: none; }
 +
-+.communityAnnouncementDialog { color: inherit; background: rgba(30,30,30,.98); border: 0; border-radius: .6em; width: min(28em, calc(100vw - 2em)); padding: 1.5em; box-shadow: 0 12px 40px #0009; }
++.communityAnnouncementDialog { color: inherit; background: rgba(30,30,30,.98); border: 0; border-radius: .6em; width: min(40em, calc(100vw - 2em)); max-height: calc(100vh - 2em); overflow-y: auto; padding: 1.5em; box-shadow: 0 12px 40px #0009; }
 +.communityAnnouncementDialog::backdrop { background: #0009; }
 +.communityAnnouncementDialog h2 { margin: .2em 0 .6em; }
 +.communityAnnouncementBadge { margin: 0; color: #00a4dc; font-size: .85em; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
@@ -8349,6 +8433,8 @@ index 0000000000000000000000000000000000000000..79cdf9e57b8953d2881d4ac7804b15b6
 +.communityAnnouncementForm { display: grid; gap: .4em; max-width: 40em; }
 +.communityAnnouncementForm input, .communityAnnouncementForm textarea, .communityAnnouncementForm select { font: inherit; padding: .5em; border-radius: .3em; border: 1px solid #ffffff33; background: #0006; color: inherit; }
 +.communityAnnouncementForm label { margin-top: .5em; font-weight: 600; }
++.communityAnnouncementImages { display: grid; gap: .8em; margin: 1em 0; }
++.communityAnnouncementImages img { display: block; width: 100%; height: auto; border-radius: .4em; box-shadow: 0 2px 12px #0006; }
 diff --git a/src/scripts/community/emojiDisplay.js b/src/scripts/community/emojiDisplay.js
 new file mode 100644
 index 0000000000000000000000000000000000000000..569594ed88d73b8a267697621ec4ef96b079c9a4
