@@ -74,7 +74,8 @@ with two-way report tickets and a one-time What's new popup.
  src/scripts/libraryMenu.js                    |   20 +
  src/strings/cs.json                           |    4 +-
  src/strings/en-us.json                        |    4 +-
- 70 files changed, 6590 insertions(+), 1199 deletions(-)
+ webpack.common.js                             |    1 +
+ 71 files changed, 6591 insertions(+), 1199 deletions(-)
  create mode 100644 src/apps/legacy/controllers/analytics.html
  create mode 100644 src/apps/legacy/controllers/analytics.js
  create mode 100644 src/apps/legacy/controllers/community.html
@@ -10754,6 +10755,15 @@ index 596b96f708af831178fc746da0e125300eaa9980..8f31f3c788b4462d7c26b86aa158ba90
 +    "RemoveFromContinueWatching": "Remove from Continue Watching",
 +    "RemovedFromContinueWatching": "Removed from Continue Watching"
  }
--- 
-2.43.0
-
+diff --git a/webpack.common.js b/webpack.common.js
+index acf1971a1e3e7a4d0927339780a56b42a7649acc..08d0302e3fea31c456d1bfd5d0d32081222894ba 100644
+--- a/webpack.common.js
++++ b/webpack.common.js
+@@ -221,6 +221,7 @@ const config = {
+                     path.resolve(__dirname, 'node_modules/compare-versions'),
+                     path.resolve(__dirname, 'node_modules/date-fns'),
+                     path.resolve(__dirname, 'node_modules/dom7'),
++                    path.resolve(__dirname, 'node_modules/dompurify'),
+                     path.resolve(__dirname, 'node_modules/epubjs'),
+                     path.resolve(__dirname, 'node_modules/flv.js'),
+                     path.resolve(__dirname, 'node_modules/highlight-words'),

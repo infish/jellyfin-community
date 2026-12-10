@@ -23,3 +23,9 @@ Actual TV startup, remote navigation and playback still require acceptance testi
 ## Release prerequisite
 
 Alpha.8 was stopped by the backend dependency audit before image publication. The follow-up release updates Fastify 5.12.5 to 5.12.6 and compatible fast-uri dependencies to patched versions. All 23 backend tests pass and the production audit reports zero vulnerabilities. No backend product behavior or schema changes were added.
+
+## Very old webOS (3.x, Chromium 38)
+
+Reported 2026-12-10 on an LG UJ635V (webOS 3.5): the app connects, then stays on the Jellyfin logo. The web build targets ES5 for these engines, but only Babel-transpiles the node_modules packages listed in `webpack.common.js`. Our dependency hardening raised DOMPurify from 2.5.9 to 3.4.17, whose distribution uses ES2015 syntax (`let`, arrow functions), so the bundle failed to parse before any app code ran. Upstream avoids this by blocking DOMPurify major updates.
+
+Fix: DOMPurify is added to the transpiled package list, keeping the 3.x security fixes. Upstream's `npm run escheck` (ES5 check of `dist`) now runs in CI and in the web image build, so any future dependency that ships too-new syntax fails the build instead of reaching TVs. Physical confirmation on the UJ635V is still pending.
