@@ -1,10 +1,13 @@
 # TrueNAS 25.10.4: Apps > Discover Apps > Install via YAML.
 # Replace every REPLACE_ value using the release notes and your actual dataset.
 # Do not deploy this template unchanged. No server or media mounts are needed.
+# Images use the moving "alpha" label: a nightly TrueNAS cron job pulls the newest
+# release (see docs/TRUENAS.md). To pin a version instead, use the exact lines
+# from a release's IMAGES.txt.
 name: jellyfin-community
 services:
   gateway:
-    image: ghcr.io/infish/jellyfin-community-web:v0.1.0-alpha.10@sha256:REPLACE_WEB_DIGEST
+    image: ghcr.io/infish/jellyfin-community-web:alpha
     restart: unless-stopped
     ports:
       - "8080:8080"
@@ -12,7 +15,7 @@ services:
       JELLYFIN_UPSTREAM: http://REPLACE_JELLYFIN_HOST:8096
     # Deliberately independent of community health/startup.
   community:
-    image: ghcr.io/infish/jellyfin-community-backend:v0.1.0-alpha.10@sha256:REPLACE_BACKEND_DIGEST
+    image: ghcr.io/infish/jellyfin-community-backend:alpha
     restart: unless-stopped
     environment:
       NODE_ENV: production

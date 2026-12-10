@@ -4,6 +4,9 @@ on:
     branches: [main]
     tags: ['v*']
   pull_request:
+  # The "Release" button: Actions -> Verify and release -> Run workflow (on main).
+  # It picks the next alpha number, tags main and publishes, no SSH needed.
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -37,9 +40,40 @@ jobs:
         run: docker compose config --quiet
       - name: Verify plugin gateway routing
         run: python3 scripts/test-gateway-routing.py
-  publish:
-    if: startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push'
+  version:
+    # Only for the Release button. Runs after the checks pass, so a broken main is never tagged.
+    if: github.event_name == 'workflow_dispatch'
     needs: verify
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.next.outputs.tag }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - name: Tag the next alpha version
+        id: next
+        run: |
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "Releases are made from main only (this run is on $GITHUB_REF)." >&2
+            exit 1
+          fi
+          last=$(git tag -l 'v0.1.0-alpha.*' | sed 's/^v0\.1\.0-alpha\.//' | grep -E '^[0-9]+$' | sort -n | tail -1)
+          tag="v0.1.0-alpha.$(( ${last:-0} + 1 ))"
+          git tag "$tag" "$GITHUB_SHA"
+          git push origin "refs/tags/$tag"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Releasing $tag" >> "$GITHUB_STEP_SUMMARY"
+  publish:
+    # Runs for a v* tag pushed by hand, or after the Release button made the tag.
+    # (A tag pushed by the workflow itself does not start another run.)
+    if: >-
+      !cancelled() && needs.verify.result == 'success' &&
+      (needs.version.result == 'success' ||
+       (startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push'))
+    needs: [verify, version]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -73,7 +107,7 @@ jobs:
       - name: Publish matching source before distributing images
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ github.ref_name }}
+          RELEASE_TAG: ${{ needs.version.outputs.tag || github.ref_name }}
         run: |
           gh release create "$RELEASE_TAG" --verify-tag --title "$RELEASE_TAG" --generate-notes --prerelease
           gh release upload "$RELEASE_TAG" release/*.tar.gz release/SHA256SUMS release/SUBTITLE-SOURCE-REVISIONS.txt
@@ -89,9 +123,12 @@ jobs:
           context: .
           file: deploy/web.Dockerfile
           push: true
-          tags: ghcr.io/infish/jellyfin-community-web:${{ github.ref_name }}
+          # "alpha" always points to the newest release, so TrueNAS can pull it nightly.
+          tags: |
+            ghcr.io/infish/jellyfin-community-web:${{ needs.version.outputs.tag || github.ref_name }}
+            ghcr.io/infish/jellyfin-community-web:alpha
           labels: |
-            org.opencontainers.image.version=${{ github.ref_name }}
+            org.opencontainers.image.version=${{ needs.version.outputs.tag || github.ref_name }}
             org.opencontainers.image.revision=${{ github.sha }}
           cache-from: type=gha
       - name: Publish backend
@@ -100,13 +137,15 @@ jobs:
         with:
           context: backend
           push: true
-          tags: ghcr.io/infish/jellyfin-community-backend:${{ github.ref_name }}
+          tags: |
+            ghcr.io/infish/jellyfin-community-backend:${{ needs.version.outputs.tag || github.ref_name }}
+            ghcr.io/infish/jellyfin-community-backend:alpha
           labels: |
-            org.opencontainers.image.version=${{ github.ref_name }}
+            org.opencontainers.image.version=${{ needs.version.outputs.tag || github.ref_name }}
             org.opencontainers.image.revision=${{ github.sha }}
       - name: Record immutable deployment images
         env:
-          RELEASE_TAG: ${{ github.ref_name }}
+          RELEASE_TAG: ${{ needs.version.outputs.tag || github.ref_name }}
           WEB_DIGEST: ${{ steps.web.outputs.digest }}
           BACKEND_DIGEST: ${{ steps.backend.outputs.digest }}
           GH_TOKEN: ${{ github.token }}

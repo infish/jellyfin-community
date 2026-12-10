@@ -38,7 +38,9 @@ with two-way report tickets and a one-time What's new popup.
  src/components/multiSelect/multiSelect.js     |   31 +
  .../multiSelect/multiSelect.resume.test.ts    |   43 +
  src/components/removeFromContinueWatching.ts  |   27 +
- src/index.html                                |   65 +
+ src/components/router/ErrorBoundary.tsx       |    9 +-
+ src/global.d.ts                               |    1 +
+ src/index.html                                |   94 +
  src/plugins/htmlVideoPlayer/plugin.js         |    2 +-
  src/scripts/community/analytics.js            |  560 ++++
  src/scripts/community/analytics.scss          |  119 +
@@ -79,6 +81,7 @@ with two-way report tickets and a one-time What's new popup.
  src/scripts/community/requestBoard.test.ts    |   79 +
  src/scripts/community/socialWidgets.js        |  104 +
  src/scripts/community/socialWidgets.test.ts   |    9 +
+ .../community/staleChunkReload.test.ts        |   63 +
  src/scripts/community/tvErrorReporter.test.ts |   78 +
  src/scripts/community/useReportsSummary.ts    |   18 +
  src/scripts/dompurify.js                      |   19 +
@@ -88,7 +91,7 @@ with two-way report tickets and a one-time What's new popup.
  src/strings/en-us.json                        |    4 +-
  src/types/dompurify-legacy.d.ts               |    5 +
  webpack.common.js                             |    2 +
- 84 files changed, 6905 insertions(+), 1212 deletions(-)
+ 87 files changed, 7005 insertions(+), 1214 deletions(-)
  create mode 100644 src/apps/legacy/controllers/analytics.html
  create mode 100644 src/apps/legacy/controllers/analytics.js
  create mode 100644 src/apps/legacy/controllers/community.html
@@ -144,6 +147,7 @@ with two-way report tickets and a one-time What's new popup.
  create mode 100644 src/scripts/community/requestBoard.test.ts
  create mode 100644 src/scripts/community/socialWidgets.js
  create mode 100644 src/scripts/community/socialWidgets.test.ts
+ create mode 100644 src/scripts/community/staleChunkReload.test.ts
  create mode 100644 src/scripts/community/tvErrorReporter.test.ts
  create mode 100644 src/scripts/community/useReportsSummary.ts
  create mode 100644 src/scripts/dompurify.js
@@ -6676,14 +6680,77 @@ index 0000000000000000000000000000000000000000..dbb265851ed9863497ef5e8a2aaceeb4
 +    });
 +    await queryClient.invalidateQueries({ queryKey: ['User', userId, 'ResumeItems'] });
 +}
+diff --git a/src/components/router/ErrorBoundary.tsx b/src/components/router/ErrorBoundary.tsx
+index e195d2d9890b7cb310e2e9c7a5530ab751892267..c19dd5d8fcd8bba692c3a539e6ed39baf3712d7c 100644
+--- a/src/components/router/ErrorBoundary.tsx
++++ b/src/components/router/ErrorBoundary.tsx
+@@ -18,10 +18,15 @@ const ErrorBoundary: FC<ErrorBoundaryParams> = ({
+     pageClasses = [ 'libraryPage' ]
+ }) => {
+     const error = useRouteError() as Error;
++    // A page opened before an update asks for code files that no longer exist:
++    // reload once to pick up the new version (see staleChunkReload in index.html).
++    const reloading = window.jellyfinCommunityReloadIfStale?.(error) === true;
+ 
+     useEffect(() => {
+-        loading.hide();
+-    }, []);
++        if (!reloading) loading.hide();
++    }, [ reloading ]);
++
++    if (reloading) return null;
+ 
+     return (
+         <Page
+diff --git a/src/global.d.ts b/src/global.d.ts
+index 83fce94a761ff529904e0a31ded4ae041303b975..1c7e81877ae16fbe008c79328407b106993aab43 100644
+--- a/src/global.d.ts
++++ b/src/global.d.ts
+@@ -6,6 +6,7 @@ export declare global {
+         Events: Events;
+         // eslint-disable-next-line @typescript-eslint/no-explicit-any
+         NativeShell: any;
++        jellyfinCommunityReloadIfStale?: (error: unknown) => boolean;
+         Loading: {
+             show();
+             hide();
 diff --git a/src/index.html b/src/index.html
-index cf9c21ce165477faf5985072abc3860f369f124f..5559fae967ae6e2cec30b97e21d7f7a30a7a9aa3 100644
+index cf9c21ce165477faf5985072abc3860f369f124f..98a7bbe07744e8024658d1aafcaeb343200a197c 100644
 --- a/src/index.html
 +++ b/src/index.html
-@@ -85,6 +85,71 @@
+@@ -85,6 +85,100 @@
              left: 0;
          }
      </style>
++    <script id="staleChunkReload">
++        // After a new version is deployed, a page that was already open still asks
++        // for the old version's code files, which no longer exist ("ChunkLoadError").
++        // Reload once so the page picks up the new version. Plain ES5 on purpose.
++        (function () {
++            var key = 'jellyfinCommunityStaleReloadAt';
++            function isStale(error) {
++                if (!error) return false;
++                if (error.name === 'ChunkLoadError' || error.code === 'CSS_CHUNK_LOAD_FAILED') return true;
++                return /Loading (CSS )?chunk \S+ failed/i.test(String(error.message || error));
++            }
++            function reloadIfStale(error) {
++                if (!isStale(error)) return false;
++                if (navigator.onLine === false) return false;
++                var now = Date.now();
++                try {
++                    var last = Number(sessionStorage.getItem(key)) || 0;
++                    // Already reloaded in the last minute: something else is wrong, show the error.
++                    if (now - last < 60000) return false;
++                    sessionStorage.setItem(key, String(now));
++                } catch (e) { return false; }
++                location.reload();
++                return true;
++            }
++            window.jellyfinCommunityReloadIfStale = reloadIfStale;
++            window.addEventListener('unhandledrejection', function (event) { reloadIfStale(event.reason); });
++            window.addEventListener('error', function (event) { reloadIfStale(event.error); });
++        })();
++    </script>
 +    <script id="tvErrorReporter">
 +        // Old TV browsers fail silently. On TV clients, send uncaught errors to the
 +        // community service so an administrator can read them. Plain ES5 on purpose:
@@ -10950,6 +11017,75 @@ index 0000000000000000000000000000000000000000..3c973da52cb3b10b97e52be26158e46a
 +    const dot=onlineDot('self'); document.body.append(dot);
 +    updateOnline([{id:'self',name:'Self'}]); expect(dot.hidden).toBe(false); expect(dot.getAttribute('aria-label')).toBe('Online');
 +    updateOnline([]); expect(dot.hidden).toBe(true); dot.remove();
++});
+diff --git a/src/scripts/community/staleChunkReload.test.ts b/src/scripts/community/staleChunkReload.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..d33d8c6df686282ac744390ad8b54dadd1dc3b4d
+--- /dev/null
++++ b/src/scripts/community/staleChunkReload.test.ts
+@@ -0,0 +1,63 @@
++import { readFileSync } from 'node:fs';
++import { resolve } from 'node:path';
++import { parse } from 'acorn';
++import { afterEach, beforeEach, expect, test, vi } from 'vitest';
++
++const html = readFileSync(resolve(__dirname, '../../index.html'), 'utf8');
++const source = /<script id="staleChunkReload">([\s\S]*?)<\/script>/.exec(html)![1];
++let reload: ReturnType<typeof vi.fn>;
++
++beforeEach(() => {
++    reload = vi.fn();
++    vi.stubGlobal('location', { ...window.location, reload });
++    sessionStorage.clear();
++    // eslint-disable-next-line sonarjs/code-eval
++    new Function(source)();
++});
++afterEach(() => {
++    vi.unstubAllGlobals();
++    vi.restoreAllMocks();
++    sessionStorage.clear();
++});
++
++function chunkError() {
++    const error = new Error('Loading chunk 123 failed.\n(error: https://example/123.abc.chunk.js)');
++    error.name = 'ChunkLoadError';
++    return error;
++}
++
++test('stays plain ES5 so old TV browsers can run it', () => {
++    expect(() => parse(source, { ecmaVersion: 5 })).not.toThrow();
++});
++
++test('reloads once when old code files are gone after an update', () => {
++    expect(window.jellyfinCommunityReloadIfStale!(chunkError())).toBe(true);
++    expect(reload).toHaveBeenCalledTimes(1);
++});
++
++test('recognises CSS chunk failures and message-only errors', () => {
++    const css = Object.assign(new Error('Loading CSS chunk 7 failed.'), { code: 'CSS_CHUNK_LOAD_FAILED' });
++    expect(window.jellyfinCommunityReloadIfStale!(css)).toBe(true);
++    sessionStorage.clear();
++    expect(window.jellyfinCommunityReloadIfStale!('Loading chunk 9 failed.')).toBe(true);
++});
++
++test('does not reload again within a minute, so it cannot loop', () => {
++    window.jellyfinCommunityReloadIfStale!(chunkError());
++    expect(window.jellyfinCommunityReloadIfStale!(chunkError())).toBe(false);
++    expect(reload).toHaveBeenCalledTimes(1);
++});
++
++test('ignores other errors and offline browsers', () => {
++    expect(window.jellyfinCommunityReloadIfStale!(new Error('Something else'))).toBe(false);
++    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
++    expect(window.jellyfinCommunityReloadIfStale!(chunkError())).toBe(false);
++    expect(reload).not.toHaveBeenCalled();
++});
++
++test('reloads on an unhandled chunk failure from lazy-loaded code', () => {
++    const event = new Event('unhandledrejection') as Event & { reason: unknown };
++    event.reason = chunkError();
++    window.dispatchEvent(event);
++    expect(reload).toHaveBeenCalledTimes(1);
 +});
 diff --git a/src/scripts/community/tvErrorReporter.test.ts b/src/scripts/community/tvErrorReporter.test.ts
 new file mode 100644
