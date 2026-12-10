@@ -28,7 +28,11 @@ Alpha.8 was stopped by the backend dependency audit before image publication. Th
 
 Reported 2026-12-10 on an LG UJ635V (webOS 3.5): the app connects, then stays on the Jellyfin logo. The web build targets ES5 for these engines, but only Babel-transpiles the node_modules packages listed in `webpack.common.js`. Our dependency hardening raised DOMPurify from 2.5.9 to 3.4.17, whose distribution uses ES2015 syntax (`let`, arrow functions), so the bundle failed to parse before any app code ran. Upstream avoids this by blocking DOMPurify major updates.
 
-Fix: DOMPurify is added to the transpiled package list, keeping the 3.x security fixes. Upstream's `npm run escheck` (ES5 check of `dist`) now runs in CI and in the web image build, so any future dependency that ships too-new syntax fails the build instead of reaching TVs. Physical confirmation on the UJ635V is still pending.
+Fix: DOMPurify is added to the transpiled package list, keeping the 3.x security fixes. Upstream's `npm run escheck` (ES5 check of `dist`) now runs in CI and in the web image build, so any future dependency that ships too-new syntax fails the build instead of reaching TVs. The app then loaded on the UJ635V, but title pages kept spinning.
+
+### DOMPurify 3 at runtime
+
+The TV crash reporter (below) showed `TypeError: Illegal invocation` inside DOMPurify 3's `sanitize` when the details page cleans the overview text, so the page never finished loading and Play did nothing. DOMPurify 3 does not run on Chromium 38 even when transpiled. All app imports now go through `src/scripts/dompurify.js`, which tries DOMPurify 3 once and falls back to DOMPurify 2.5.9 (installed as the alias `dompurify-legacy`, the version stock Jellyfin 12.0 ships) only if that throws. Every other browser keeps 3.x.
 
 ## TV crash reports
 
