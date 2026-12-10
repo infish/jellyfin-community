@@ -10,6 +10,18 @@ const share = (map, total, key) => rank(map).map(([k, v]) => ({ [key]: k, pct: p
 const group = (rows, f) => { const m = new Map(); for (const r of rows) { const k = f(r); if (!m.has(k)) m.set(k, []); m.get(k).push(r); } return m; };
 const tot = m => [...m.values()].reduce((a, b) => a + b, 0);
 const distinct = (rows, f) => new Set(rows.map(f)).size;
+// Weekday (Mon first) x 3-hour slot grid. Each play's watch time is spread over the slots it covered, assuming one sitting from its start.
+const heatmapOf = rows => {
+    const watchMs = Array.from({ length: 7 }, () => Array(8).fill(0)), people = Array.from({ length: 7 }, () => Array.from({ length: 8 }, () => new Set()));
+    for (const r of rows) {
+        for (let t = r.startedAt, left = r.watchMs; left > 0;) {
+            const d = new Date(t), day = (d.getDay() + 6) % 7, slot = Math.floor(d.getHours() / 3);
+            const part = Math.min(left, new Date(d.getFullYear(), d.getMonth(), d.getDate(), (slot + 1) * 3).getTime() - t);
+            watchMs[day][slot] += part; people[day][slot].add(r.userId); left -= part; t += part;
+        }
+    }
+    return { watchMs, viewers: people.map(row => row.map(set => set.size)) };
+};
 
 export class StatsQueries {
     constructor(db, now = Date.now) { this.db = db; this.now = now; }
@@ -103,6 +115,7 @@ export class StatsQueries {
             genres: rank(this.genreMs(rows)).map(([genre, watchMs]) => ({ genre, watchMs })),
             actors: this.people(byRole.Actor, rows, 10), directors: this.people(byRole.Director, rows, 10), resolution, playMethod,
             devices: rank(devices).map(([device, watchMs]) => ({ device, watchMs })),
+            activity: heatmapOf(rows),
         };
     }
 
@@ -163,8 +176,8 @@ export class StatsQueries {
         const { start } = this.window(range);
         if (!this.db.prepare('SELECT 1 FROM stat_plays WHERE user_id = ? AND watched_ms >= ? LIMIT 1').get(userId, MIN_WATCH_MS)) return null;
         const rows = this.plays(start, Infinity, userId), total = this.watchSum(start);
-        const heatmap = Array.from({ length: 7 }, () => Array(8).fill(0)), devices = new Map();
-        for (const r of rows) { const d = new Date(r.startedAt); heatmap[(d.getDay() + 6) % 7][Math.floor(d.getHours() / 3)] += r.watchMs; if (r.device) add(devices, r.device, r.watchMs); }
+        const heatmap = heatmapOf(rows).watchMs, devices = new Map();
+        for (const r of rows) if (r.device) add(devices, r.device, r.watchMs);
         const name = rows.at(-1)?.userName ?? this.db.prepare('SELECT user_name FROM stat_plays WHERE user_id = ? ORDER BY started_at DESC LIMIT 1').get(userId).user_name;
         const titles = [...group(rows, r => r.key)].map(([itemId, rs]) => ({ itemId, name: rs.at(-1).title, watchMs: sum(rs), genre: this.topGenre(rs) }))
             .sort((a, b) => b.watchMs - a.watchMs || a.name.localeCompare(b.name)).slice(0, 10);
