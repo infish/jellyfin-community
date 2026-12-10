@@ -61,7 +61,7 @@ test('each person sees the announcement once, on any device', async t => {
     ]);
 });
 
-test('publishing replaces the old announcement and ending stops it', async t => {
+test('unseen announcements queue oldest first, and ending one skips it', async t => {
     const { app, call, clock } = setup();
     t.after(() => app.close());
     const first = (await call('POST', url, 'admin', reports)).body.announcement;
@@ -69,10 +69,31 @@ test('publishing replaces the old announcement and ending stops it', async t => 
     clock.now += 1000;
     const second = (await call('POST', url, 'admin', { title: 'Another', body: 'Second news', action: 'none' })).body.announcement;
     assert.equal(second.button, null);
+    // Someone who saw the first only gets the second; someone who saw neither gets both, in order.
     assert.equal((await call('GET', `${url}/current`, 'viewer')).body.announcement.id, second.id);
+    assert.equal((await call('GET', `${url}/current`, 'other')).body.announcement.id, first.id);
+    await call('PUT', `${url}/${first.id}/dismiss`, 'other');
+    assert.equal((await call('GET', `${url}/current`, 'other')).body.announcement.id, second.id);
+    await call('PUT', `${url}/${second.id}/dismiss`, 'other');
+    assert.equal((await call('GET', `${url}/current`, 'other')).body.announcement, null);
+    // The admin panel follows the newest one.
+    assert.equal((await call('GET', `${url}/admin`, 'admin')).body.announcement.id, second.id);
     assert.equal((await call('POST', `${url}/${second.id}/end`, 'admin')).status, 200);
     assert.equal((await call('GET', `${url}/current`, 'viewer')).body.announcement, null);
+    assert.equal((await call('GET', `${url}/admin`, 'admin')).body.announcement.id, first.id);
+    assert.equal((await call('POST', `${url}/${first.id}/end`, 'admin')).status, 200);
     assert.equal((await call('GET', `${url}/admin`, 'admin')).body.announcement, null);
+});
+
+test('announcements older than 30 days are no longer shown', async t => {
+    const { app, call, clock } = setup();
+    t.after(() => app.close());
+    const old = (await call('POST', url, 'admin', reports)).body.announcement;
+    clock.now += 31 * 86400000;
+    assert.equal((await call('GET', `${url}/current`, 'viewer')).body.announcement, null);
+    const fresh = (await call('POST', url, 'admin', { title: 'Fresh', body: 'New', action: 'none' })).body.announcement;
+    assert.notEqual(fresh.id, old.id);
+    assert.equal((await call('GET', `${url}/current`, 'viewer')).body.announcement.id, fresh.id);
 });
 
 test('only administrators publish, and input is checked', async t => {
