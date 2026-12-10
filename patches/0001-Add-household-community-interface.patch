@@ -7531,7 +7531,7 @@ index 0000000000000000000000000000000000000000..359cdf62c8a64f18b9d710989b49991c
 +});
 diff --git a/src/scripts/community/announcementAdmin.js b/src/scripts/community/announcementAdmin.js
 new file mode 100644
-index 0000000000000000000000000000000000000000..69cee5e94a6d6bb210a9b8b3bb69d8bd3325277e
+index 0000000000000000000000000000000000000000..87666b0fa6a689955ec537ba86df87d680a60480
 --- /dev/null
 +++ b/src/scripts/community/announcementAdmin.js
 @@ -0,0 +1,185 @@
@@ -7551,7 +7551,7 @@ index 0000000000000000000000000000000000000000..69cee5e94a6d6bb210a9b8b3bb69d8bd
 +
 +export const SUGGESTED_ANNOUNCEMENT = {
 +    title: 'Novinka: nahlaste problém s filmem nebo dílem',
-+    body: 'Nejdou titulky, je špatný zvuk nebo se video nepřehraje? Dejte mi vědět přímo tady:\n\n1. Otevřete film nebo díl.\n2. Klikněte na tlačítko s vlaječkou.\n3. Napište, co je špatně, a odešlete.\n\nOdpovědi a stav uvidíte v menu vlevo pod „My reports“.',
++    body: 'Nejdou titulky, je špatný zvuk nebo se video nepřehraje? Dejte mi vědět přímo tady:\n\n1. Otevřete film nebo díl a klikněte na vlaječku.\n2. Napište, co je špatně, a klikněte na „Send“.\n\nAž odpovím, uvidíte to pod tlačítkem „Moje hlášení“ níže, nebo nahoře v liště („My reports“).',
 +    action: 'my-reports',
 +    buttonLabel: 'Moje hlášení',
 +    closeLabel: 'Rozumím'
