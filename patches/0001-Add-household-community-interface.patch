@@ -2,7 +2,134 @@ From: Jellyfin Household Maintainer <maintainer@localhost>
 Subject: [PATCH] Add household community interface
 
 Include shared homepage ordering, per-user resume removal and media reports
-with two-way report tickets.
+with two-way report tickets and a one-time What's new popup.
+---
+ package-lock.json                             | 2912 ++++++++++-------
+ package.json                                  |   13 +-
+ src/apps/legacy/controllers/analytics.html    |    4 +
+ src/apps/legacy/controllers/analytics.js      |   79 +
+ src/apps/legacy/controllers/community.html    |   20 +
+ src/apps/legacy/controllers/community.js      |  140 +
+ src/apps/legacy/controllers/hometab.js        |   26 +
+ .../legacy/controllers/itemDetails/index.html |    6 +
+ .../legacy/controllers/itemDetails/index.js   |    9 +
+ src/apps/legacy/controllers/mediareports.html |   18 +
+ src/apps/legacy/controllers/mediareports.js   |   10 +
+ src/apps/legacy/controllers/myreports.html    |    7 +
+ src/apps/legacy/controllers/myreports.js      |   10 +
+ .../controllers/playback/video/index.js       |   20 +-
+ src/apps/legacy/controllers/requestmedia.html |   14 +
+ src/apps/legacy/controllers/requestmedia.js   |  154 +
+ .../playback/utils/volumeWheel.test.ts        |   61 +
+ .../features/playback/utils/volumeWheel.ts    |   26 +
+ src/apps/legacy/routes/legacyRoutes/user.ts   |   37 +-
+ .../AppToolbar/userViews/UserViewNav.tsx      |   48 +
+ .../components/drawers/MainDrawerContent.tsx  |   57 +
+ src/apps/modern/routes/legacyRoutes/user.ts   |   37 +-
+ src/assets/img/tmdb-logo.svg                  |  Bin 0 -> 2065 bytes
+ src/components/homesections/homesections.js   |    4 +
+ src/components/itemContextMenu.js             |   18 +
+ src/components/itemContextMenu.resume.test.ts |   52 +
+ src/components/removeFromContinueWatching.ts  |   27 +
+ src/scripts/community/analytics.js            |  560 ++++
+ src/scripts/community/analytics.scss          |  119 +
+ src/scripts/community/analytics.test.ts       |  175 +
+ src/scripts/community/announcement.js         |   75 +
+ src/scripts/community/announcement.test.ts    |   81 +
+ src/scripts/community/announcementAdmin.js    |  140 +
+ src/scripts/community/api.js                  |   77 +
+ src/scripts/community/chat.js                 |  266 ++
+ src/scripts/community/chat.test.ts            |   70 +
+ src/scripts/community/clientCompatibility.js  |    5 +
+ .../community/clientCompatibility.test.ts     |   37 +
+ src/scripts/community/community.scss          |  222 ++
+ src/scripts/community/emojiDisplay.js         |   30 +
+ src/scripts/community/emojiDisplay.test.ts    |   13 +
+ src/scripts/community/emojiPicker.js          |   83 +
+ src/scripts/community/emojiPicker.test.ts     |   29 +
+ src/scripts/community/holdAdvance.js          |   28 +
+ src/scripts/community/holdAdvance.test.ts     |   29 +
+ src/scripts/community/homeOrder.js            |   18 +
+ src/scripts/community/homeOrder.test.ts       |   31 +
+ src/scripts/community/legacyWebos.test.ts     |   35 +
+ src/scripts/community/mediaReportDialog.js    |  171 +
+ .../community/mediaReportDialog.test.ts       |   62 +
+ src/scripts/community/mediaReports.scss       |  147 +
+ src/scripts/community/online.js               |  142 +
+ src/scripts/community/online.test.ts          |   72 +
+ src/scripts/community/playbackPosition.js     |   35 +
+ .../community/playbackPosition.test.ts        |   31 +
+ src/scripts/community/presence.js             |  115 +
+ src/scripts/community/presence.test.ts        |   25 +
+ src/scripts/community/preview.js              |  196 ++
+ src/scripts/community/preview.test.ts         |   19 +
+ src/scripts/community/reportTickets.js        |  294 ++
+ src/scripts/community/reportTickets.test.ts   |   82 +
+ src/scripts/community/reportsSummary.js       |   55 +
+ src/scripts/community/requestBoard.js         |   87 +
+ src/scripts/community/requestBoard.test.ts    |   79 +
+ src/scripts/community/socialWidgets.js        |  104 +
+ src/scripts/community/socialWidgets.test.ts   |    9 +
+ src/scripts/community/useReportsSummary.ts    |   18 +
+ src/scripts/libraryMenu.js                    |   20 +
+ src/strings/cs.json                           |    4 +-
+ src/strings/en-us.json                        |    4 +-
+ 70 files changed, 6504 insertions(+), 1199 deletions(-)
+ create mode 100644 src/apps/legacy/controllers/analytics.html
+ create mode 100644 src/apps/legacy/controllers/analytics.js
+ create mode 100644 src/apps/legacy/controllers/community.html
+ create mode 100644 src/apps/legacy/controllers/community.js
+ create mode 100644 src/apps/legacy/controllers/mediareports.html
+ create mode 100644 src/apps/legacy/controllers/mediareports.js
+ create mode 100644 src/apps/legacy/controllers/myreports.html
+ create mode 100644 src/apps/legacy/controllers/myreports.js
+ create mode 100644 src/apps/legacy/controllers/requestmedia.html
+ create mode 100644 src/apps/legacy/controllers/requestmedia.js
+ create mode 100644 src/apps/legacy/features/playback/utils/volumeWheel.test.ts
+ create mode 100644 src/apps/legacy/features/playback/utils/volumeWheel.ts
+ create mode 100644 src/assets/img/tmdb-logo.svg
+ create mode 100644 src/components/itemContextMenu.resume.test.ts
+ create mode 100644 src/components/removeFromContinueWatching.ts
+ create mode 100644 src/scripts/community/analytics.js
+ create mode 100644 src/scripts/community/analytics.scss
+ create mode 100644 src/scripts/community/analytics.test.ts
+ create mode 100644 src/scripts/community/announcement.js
+ create mode 100644 src/scripts/community/announcement.test.ts
+ create mode 100644 src/scripts/community/announcementAdmin.js
+ create mode 100644 src/scripts/community/api.js
+ create mode 100644 src/scripts/community/chat.js
+ create mode 100644 src/scripts/community/chat.test.ts
+ create mode 100644 src/scripts/community/clientCompatibility.js
+ create mode 100644 src/scripts/community/clientCompatibility.test.ts
+ create mode 100644 src/scripts/community/community.scss
+ create mode 100644 src/scripts/community/emojiDisplay.js
+ create mode 100644 src/scripts/community/emojiDisplay.test.ts
+ create mode 100644 src/scripts/community/emojiPicker.js
+ create mode 100644 src/scripts/community/emojiPicker.test.ts
+ create mode 100644 src/scripts/community/holdAdvance.js
+ create mode 100644 src/scripts/community/holdAdvance.test.ts
+ create mode 100644 src/scripts/community/homeOrder.js
+ create mode 100644 src/scripts/community/homeOrder.test.ts
+ create mode 100644 src/scripts/community/legacyWebos.test.ts
+ create mode 100644 src/scripts/community/mediaReportDialog.js
+ create mode 100644 src/scripts/community/mediaReportDialog.test.ts
+ create mode 100644 src/scripts/community/mediaReports.scss
+ create mode 100644 src/scripts/community/online.js
+ create mode 100644 src/scripts/community/online.test.ts
+ create mode 100644 src/scripts/community/playbackPosition.js
+ create mode 100644 src/scripts/community/playbackPosition.test.ts
+ create mode 100644 src/scripts/community/presence.js
+ create mode 100644 src/scripts/community/presence.test.ts
+ create mode 100644 src/scripts/community/preview.js
+ create mode 100644 src/scripts/community/preview.test.ts
+ create mode 100644 src/scripts/community/reportTickets.js
+ create mode 100644 src/scripts/community/reportTickets.test.ts
+ create mode 100644 src/scripts/community/reportsSummary.js
+ create mode 100644 src/scripts/community/requestBoard.js
+ create mode 100644 src/scripts/community/requestBoard.test.ts
+ create mode 100644 src/scripts/community/socialWidgets.js
+ create mode 100644 src/scripts/community/socialWidgets.test.ts
+ create mode 100644 src/scripts/community/useReportsSummary.ts
 
 diff --git a/package-lock.json b/package-lock.json
 index c8a45f35919114afa24cf4e7ebb2aade1b621e49..1784af4e77774c97e7de30777b8b49fa7f43539f 100644
@@ -5149,13 +5276,14 @@ index 0000000000000000000000000000000000000000..a78ffabcbcfd11bab1c8e958d9e3c274
 +}
 diff --git a/src/apps/legacy/controllers/community.html b/src/apps/legacy/controllers/community.html
 new file mode 100644
-index 0000000000000000000000000000000000000000..7a0ea69e304010b3506176151f9b1f72f473c0be
+index 0000000000000000000000000000000000000000..f26421880d459e77db8503b0bd4875178ca4149b
 --- /dev/null
 +++ b/src/apps/legacy/controllers/community.html
-@@ -0,0 +1,19 @@
+@@ -0,0 +1,20 @@
 +<div id="communityPage" data-role="page" class="page libraryPage communityPage" data-title="Community">
 +    <h1>Community</h1>
 +    <p class="communityMuted">A shared plain-text board for this household.</p>
++    <section class="communityAnnouncementAdmin hide" aria-label="What's new popup"></section>
 +    <div class="communityBoardLayout">
 +    <div class="communityBoardMain">
 +    <label><input class="presencePreference" type="checkbox"> Show me as online in this web client</label>
@@ -5174,14 +5302,15 @@ index 0000000000000000000000000000000000000000..7a0ea69e304010b3506176151f9b1f72
 +</div>
 diff --git a/src/apps/legacy/controllers/community.js b/src/apps/legacy/controllers/community.js
 new file mode 100644
-index 0000000000000000000000000000000000000000..17757fd1a3e9f3003c2415e5fb584e362213a4e5
+index 0000000000000000000000000000000000000000..feb3514f9aebec03288b22561e7fac05cfe8d74d
 --- /dev/null
 +++ b/src/apps/legacy/controllers/community.js
-@@ -0,0 +1,131 @@
+@@ -0,0 +1,140 @@
 +import { communityFetch, messageAvatar } from 'scripts/community/api';
 +import { renderEmojiText } from 'scripts/community/emojiDisplay';
 +import { OnlinePanel } from 'scripts/community/online';
 +import { EmojiPicker } from 'scripts/community/emojiPicker';
++import { AnnouncementAdmin } from 'scripts/community/announcementAdmin';
 +import { action, onlineDot, quotePreview, reactionBar, visibleMessageIds } from 'scripts/community/socialWidgets';
 +import 'scripts/community/community.scss';
 +
@@ -5219,6 +5348,13 @@ index 0000000000000000000000000000000000000000..17757fd1a3e9f3003c2415e5fb584e36
 +        view.querySelector('.communityLoadMore').addEventListener('click', () => void this.load(false));
 +        view.querySelector('.presencePreference').addEventListener('change', event => void this.setPresence(event.target.checked));
 +    }
++    showAnnouncementAdmin() {
++        const container = this.view.querySelector('.communityAnnouncementAdmin');
++        container.classList.toggle('hide', !this.me?.isAdmin);
++        if (!this.me?.isAdmin) return;
++        this.announcementAdmin ??= new AnnouncementAdmin(container);
++        void this.announcementAdmin.load();
++    }
 +    setError(message = '') { this.view.querySelector('.communityError').textContent = message; }
 +    async onResume() {
 +        this.active=true;
@@ -5228,6 +5364,7 @@ index 0000000000000000000000000000000000000000..17757fd1a3e9f3003c2415e5fb584e36
 +        try {
 +            this.me = await communityFetch('/me');
 +            this.view.querySelector('.presencePreference').checked = this.me.presenceVisible;
++            this.showAnnouncementAdmin();
 +            await this.load(true);
 +        } catch (error) { this.setError(error.message); }
 +    }
@@ -5310,10 +5447,10 @@ index 0000000000000000000000000000000000000000..17757fd1a3e9f3003c2415e5fb584e36
 +
 +/* eslint-enable @stylistic/max-statements-per-line, no-void, sonarjs/no-nested-template-literals */
 diff --git a/src/apps/legacy/controllers/hometab.js b/src/apps/legacy/controllers/hometab.js
-index 4f73a82d299c328ef4170c10c20c2fe939b90419..17f9a455302cc3d2c80c3d98dde44bf7f689f6f7 100644
+index 4f73a82d299c328ef4170c10c20c2fe939b90419..ff352d57348637915d1b6b8346e66a73927e2f86 100644
 --- a/src/apps/legacy/controllers/hometab.js
 +++ b/src/apps/legacy/controllers/hometab.js
-@@ -1,7 +1,11 @@
+@@ -1,7 +1,12 @@
 +import { arrangeHomeSections } from 'scripts/community/homeOrder';
 +import { householdFeaturesEnabled } from 'scripts/community/clientCompatibility';
  import * as userSettings from 'scripts/settings/userSettings';
@@ -5322,10 +5459,11 @@ index 4f73a82d299c328ef4170c10c20c2fe939b90419..17f9a455302cc3d2c80c3d98dde44bf7
  import { ServerConnections } from 'lib/jellyfin-apiclient';
 +import { CommunityPreview } from 'scripts/community/preview';
 +import { RequestBoardPreview } from 'scripts/community/requestBoard';
++import { showAnnouncementOnce } from 'scripts/community/announcement';
  
  import 'elements/emby-itemscontainer/emby-itemscontainer';
  
-@@ -11,6 +15,13 @@ class HomeTab {
+@@ -11,13 +16,23 @@ class HomeTab {
          this.params = params;
          this.apiClient = ServerConnections.currentApiClient();
          this.sectionsContainer = view.querySelector('.sections');
@@ -5339,7 +5477,8 @@ index 4f73a82d299c328ef4170c10c20c2fe939b90419..17f9a455302cc3d2c80c3d98dde44bf7
          view.querySelector('.sections').addEventListener('settingschange', onHomeScreenSettingsChanged.bind(this));
      }
      onResume(options) {
-@@ -18,6 +29,8 @@ class HomeTab {
++        if (this.communityPreview) void showAnnouncementOnce();
+         if (this.sectionsRendered) {
              const sectionsContainer = this.sectionsContainer;
  
              if (sectionsContainer) {
@@ -5348,7 +5487,7 @@ index 4f73a82d299c328ef4170c10c20c2fe939b90419..17f9a455302cc3d2c80c3d98dde44bf7
                  return homeSections.resume(sectionsContainer, options);
              }
  
-@@ -31,6 +44,11 @@ class HomeTab {
+@@ -31,6 +46,11 @@ class HomeTab {
          return apiClient.getCurrentUser()
              .then(user => homeSections.loadSections(view.querySelector('.sections'), apiClient, user, userSettings))
              .then(() => {
@@ -5360,7 +5499,7 @@ index 4f73a82d299c328ef4170c10c20c2fe939b90419..17f9a455302cc3d2c80c3d98dde44bf7
                  if (options.autoFocus) {
                      focusManager.autoFocus(view);
                  }
-@@ -44,12 +62,18 @@ class HomeTab {
+@@ -44,12 +64,18 @@ class HomeTab {
          if (sectionsContainer) {
              homeSections.pause(sectionsContainer);
          }
@@ -7183,6 +7322,320 @@ index 0000000000000000000000000000000000000000..d1c385680a3c1620d4c2c2b6196d9dd1
 +    expect(title.textContent).toContain('30 Nov');
 +    expect(title.querySelector('h1')?.textContent).toBe('Film');
 +});
+diff --git a/src/scripts/community/announcement.js b/src/scripts/community/announcement.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..d10d9aa9f8339ce9871dc0bfd6ead1849f7825ef
+--- /dev/null
++++ b/src/scripts/community/announcement.js
+@@ -0,0 +1,75 @@
++import { householdFeaturesEnabled } from './clientCompatibility';
++import { communityFetch } from './api';
++import './community.scss';
++
++/* eslint-disable @stylistic/max-statements-per-line */
++
++let pending = null;
++let dialog = null;
++
++function element(tag, className, text) {
++    const node = document.createElement(tag);
++    if (className) node.className = className;
++    if (text !== undefined) node.textContent = text;
++    return node;
++}
++
++/**
++ * Builds the popup. Text is always inserted as plain text.
++ * @param {{id: string, title: string, body: string, button: {label: string, path: string}|null}} announcement
++ * @param {{onClose: () => void, preview?: boolean}} options
++ */
++export function announcementDialog(announcement, { onClose, preview = false }) {
++    const root = element('dialog', 'communityAnnouncementDialog');
++    root.setAttribute('aria-labelledby', 'communityAnnouncementTitle');
++    const badge = element('p', 'communityAnnouncementBadge', preview ? "What's new · preview" : "What's new");
++    const title = element('h2', '', announcement.title);
++    title.id = 'communityAnnouncementTitle';
++    const body = element('p', 'communityAnnouncementBody', announcement.body);
++    const buttons = element('div', 'communityAnnouncementButtons');
++    const close = element('button', 'communityAnnouncementClose', 'Got it');
++    close.type = 'button';
++    close.addEventListener('click', () => root.close());
++    if (announcement.button) {
++        const go = element('button', 'communityAnnouncementGo', announcement.button.label);
++        go.type = 'button';
++        go.addEventListener('click', () => {
++            root.close();
++            if (!preview) window.location.hash = announcement.button.path.slice(1);
++        });
++        buttons.append(close, go);
++    } else {
++        buttons.append(close);
++    }
++    root.append(badge, title, body, buttons);
++    root.addEventListener('click', event => { if (event.target === root) root.close(); });
++    root.addEventListener('close', () => { root.remove(); onClose(); }, { once: true });
++    return root;
++}
++
++/** Shows the current announcement if this person has not seen it yet. Safe to call on every home visit. */
++export function showAnnouncementOnce() {
++    if (!householdFeaturesEnabled() || pending || dialog) return pending;
++    pending = (async () => {
++        try {
++            const { announcement } = await communityFetch('/announcements/current');
++            if (!announcement || dialog) return;
++            dialog = announcementDialog(announcement, {
++                onClose: () => {
++                    dialog = null;
++                    communityFetch(`/announcements/${encodeURIComponent(announcement.id)}/dismiss`, { method: 'PUT' })
++                        .catch(error => console.debug('Could not save announcement dismissal', error));
++                }
++            });
++            document.body.append(dialog);
++            dialog.showModal();
++        } catch (error) {
++            console.debug('Community announcement unavailable', error);
++        } finally {
++            pending = null;
++        }
++    })();
++    return pending;
++}
++
++/* eslint-enable @stylistic/max-statements-per-line */
+diff --git a/src/scripts/community/announcement.test.ts b/src/scripts/community/announcement.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..d4d5bf299940721a51eb0e6e083f6d5867474072
+--- /dev/null
++++ b/src/scripts/community/announcement.test.ts
+@@ -0,0 +1,81 @@
++import { afterEach, expect, test, vi } from 'vitest';
++vi.mock('./api', () => ({ communityFetch: vi.fn() }));
++import { communityFetch } from './api';
++import { showAnnouncementOnce } from './announcement';
++import { AnnouncementAdmin, SUGGESTED_ANNOUNCEMENT } from './announcementAdmin';
++
++// jsdom has no modal dialogs.
++// eslint-disable-next-line compat/compat
++HTMLDialogElement.prototype.showModal = function () {
++    this.setAttribute('open', '');
++};
++// eslint-disable-next-line compat/compat
++HTMLDialogElement.prototype.close = function () {
++    this.removeAttribute('open');
++    this.dispatchEvent(new Event('close'));
++};
++
++afterEach(() => {
++    vi.restoreAllMocks();
++    vi.mocked(communityFetch).mockReset();
++    document.body.innerHTML = '';
++    window.location.hash = '';
++});
++
++const announcement = {
++    id: '11111111-2222-3333-4444-555555555555', title: 'New: reports', body: '<b>Plain</b>\nsecond line',
++    button: { action: 'my-reports', label: 'Show me', path: '#/my-reports' }
++};
++
++test('shows the announcement as plain text and remembers the dismissal', async () => {
++    vi.mocked(communityFetch).mockImplementation(async path => (path === '/announcements/current' ? { announcement } : { ok: true }));
++    await showAnnouncementOnce();
++    const dialog = document.querySelector('.communityAnnouncementDialog') as HTMLDialogElement;
++    expect(dialog.open).toBe(true);
++    expect(dialog.querySelector('h2')?.textContent).toBe('New: reports');
++    expect(dialog.querySelector('.communityAnnouncementBody')?.textContent).toBe('<b>Plain</b>\nsecond line');
++    expect(dialog.querySelector('b')).toBeNull();
++
++    // A second home visit while it is open does not stack another popup.
++    await showAnnouncementOnce();
++    expect(document.querySelectorAll('.communityAnnouncementDialog')).toHaveLength(1);
++
++    (dialog.querySelector('.communityAnnouncementGo') as HTMLButtonElement).click();
++    expect(document.querySelector('.communityAnnouncementDialog')).toBeNull();
++    expect(window.location.hash).toBe('#/my-reports');
++    expect(communityFetch).toHaveBeenCalledWith(`/announcements/${announcement.id}/dismiss`, { method: 'PUT' });
++});
++
++test('does nothing when there is nothing new or the service is down', async () => {
++    vi.spyOn(console, 'debug').mockImplementation(() => undefined);
++    vi.mocked(communityFetch).mockResolvedValueOnce({ announcement: null });
++    await showAnnouncementOnce();
++    vi.mocked(communityFetch).mockRejectedValueOnce(new Error('offline'));
++    await showAnnouncementOnce();
++    expect(document.querySelector('.communityAnnouncementDialog')).toBeNull();
++});
++
++test('the admin panel offers the reports text and publishes it', async () => {
++    const people = [{ name: 'Anna', seen: true }, { name: 'Ben', seen: false }];
++    let current: unknown = null;
++    vi.mocked(communityFetch).mockImplementation(async (path: string, options?: RequestInit) => {
++        if (path === '/announcements/admin') return { announcement: current, people: current ? people : [] };
++        if (path === '/announcements' && options?.method === 'POST') {
++            current = { ...announcement, ...JSON.parse(String(options.body)) };
++        }
++        return {};
++    });
++    const container = document.createElement('section');
++    document.body.append(container);
++    const admin = new AnnouncementAdmin(container);
++    await admin.load();
++    expect((container.querySelector('input') as HTMLInputElement).value).toBe(SUGGESTED_ANNOUNCEMENT.title);
++    expect((container.querySelector('select') as HTMLSelectElement).value).toBe('my-reports');
++
++    container.querySelector('form')?.dispatchEvent(new Event('submit', { cancelable: true }));
++    await vi.waitFor(() => expect(container.textContent).toContain('Seen by 1 of 2'));
++    expect(container.textContent).toContain('Not seen yet: Ben');
++    expect(communityFetch).toHaveBeenCalledWith('/announcements', {
++        method: 'POST', body: JSON.stringify({ title: SUGGESTED_ANNOUNCEMENT.title, body: SUGGESTED_ANNOUNCEMENT.body, action: 'my-reports' })
++    });
++});
+diff --git a/src/scripts/community/announcementAdmin.js b/src/scripts/community/announcementAdmin.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..ae15f4292c65c9d35afb255aafb3fa1421c41351
+--- /dev/null
++++ b/src/scripts/community/announcementAdmin.js
+@@ -0,0 +1,140 @@
++import { communityFetch } from './api';
++import { announcementDialog } from './announcement';
++
++/* eslint-disable @stylistic/max-statements-per-line, no-void */
++
++const BUTTONS = {
++    none: 'No button',
++    'my-reports': 'Show me → My reports',
++    community: 'Open Community',
++    'request-media': 'Request a title'
++};
++const BUTTON_LABELS = { 'my-reports': 'Show me', community: 'Open Community', 'request-media': 'Request a title' };
++const BUTTON_PATHS = { 'my-reports': '#/my-reports', community: '#/community', 'request-media': '#/request-media' };
++
++export const SUGGESTED_ANNOUNCEMENT = {
++    title: 'New: report a problem with a title',
++    body: 'Wrong subtitles, bad audio, a broken file? Open the movie or episode and press the flag (Report) button on its page.\n\nYou can follow replies and see when it is fixed under My reports in the side menu.',
++    action: 'my-reports'
++};
++
++function element(tag, className, text) {
++    const node = document.createElement(tag);
++    if (className) node.className = className;
++    if (text !== undefined) node.textContent = text;
++    return node;
++}
++
++/** Admin-only panel on the Community page for the one-time "What's new" popup. */
++export class AnnouncementAdmin {
++    constructor(container) {
++        this.container = container;
++        this.data = null;
++    }
++
++    async load() {
++        try {
++            this.data = await communityFetch('/announcements/admin');
++            this.render();
++        } catch (error) {
++            this.show([element('p', 'communityError', error.message)]);
++        }
++    }
++
++    show(nodes) {
++        this.container.innerHTML = '';
++        this.container.append(...nodes);
++    }
++
++    render() {
++        const { announcement, people } = this.data;
++        const heading = element('h2', '', "What's new popup");
++        const intro = element('p', 'communityMuted', 'Everyone sees this once, the next time they open the home screen. Publishing a new one replaces the old one.');
++        const parts = [heading, intro];
++        if (announcement) parts.push(this.renderCurrent(announcement, people));
++        parts.push(this.renderForm(announcement));
++        this.show(parts);
++    }
++
++    renderCurrent(announcement, people) {
++        const box = element('div', 'communityAnnouncementCurrent');
++        const seen = people.filter(person => person.seen);
++        const waiting = people.filter(person => !person.seen);
++        box.append(
++            element('p', '', `Showing now: “${announcement.title}”`),
++            element('p', 'communityMuted', `Seen by ${seen.length} of ${people.length} people who have used this web app.`)
++        );
++        if (waiting.length) box.append(element('p', 'communityMuted', `Not seen yet: ${waiting.map(person => person.name).join(', ')}`));
++        const stop = element('button', 'communityAction', 'Stop showing it');
++        stop.type = 'button';
++        stop.addEventListener('click', () => void this.end(announcement.id));
++        box.append(stop);
++        return box;
++    }
++
++    renderForm(current) {
++        const form = element('form', 'communityAnnouncementForm');
++        const draft = current ? { title: current.title, body: current.body, action: current.button?.action || 'none' } : SUGGESTED_ANNOUNCEMENT;
++        const title = element('input');
++        title.name = 'title'; title.maxLength = 80; title.required = true; title.value = draft.title; title.id = 'communityAnnouncementTitleInput';
++        const body = element('textarea');
++        body.name = 'body'; body.maxLength = 600; body.required = true; body.rows = 4; body.value = draft.body; body.id = 'communityAnnouncementBodyInput';
++        const action = element('select');
++        action.name = 'action'; action.id = 'communityAnnouncementActionInput';
++        for (const [value, label] of Object.entries(BUTTONS)) {
++            const option = element('option', '', label);
++            option.value = value;
++            option.selected = value === draft.action;
++            action.append(option);
++        }
++        const label = (input, text) => { const node = element('label', '', text); node.htmlFor = input.id; return node; };
++        const status = element('p', 'communityError');
++        status.setAttribute('role', 'status');
++        const preview = element('button', 'communityAction', 'Preview');
++        preview.type = 'button';
++        preview.addEventListener('click', () => {
++            const value = action.value;
++            const popup = announcementDialog({
++                id: 'preview', title: title.value.trim() || 'Title', body: body.value.trim() || 'Message',
++                button: BUTTON_LABELS[value] ? { label: BUTTON_LABELS[value], path: BUTTON_PATHS[value] } : null
++            }, { onClose: () => { /* nothing to save for a preview */ }, preview: true });
++            document.body.append(popup);
++            popup.showModal();
++        });
++        const publish = element('button', 'raised button-submit emby-button', current ? 'Publish as new (everyone sees it again)' : 'Publish');
++        publish.type = 'submit';
++        form.addEventListener('submit', event => {
++            event.preventDefault();
++            void this.publish({ title: title.value, body: body.value, action: action.value }, status);
++        });
++        const buttons = element('div', 'communityAnnouncementButtons');
++        buttons.append(preview, publish);
++        form.append(label(title, 'Title'), title, label(body, 'Message'), body, label(action, 'Button'), action, buttons, status);
++        return form;
++    }
++
++    async publish(payload, status) {
++        if (this.busy) return;
++        this.busy = true;
++        status.textContent = '';
++        try {
++            await communityFetch('/announcements', { method: 'POST', body: JSON.stringify(payload) });
++            await this.load();
++        } catch (error) {
++            status.textContent = error.message;
++        } finally {
++            this.busy = false;
++        }
++    }
++
++    async end(id) {
++        try {
++            await communityFetch(`/announcements/${encodeURIComponent(id)}/end`, { method: 'POST' });
++            await this.load();
++        } catch (error) {
++            this.container.append(element('p', 'communityError', error.message));
++        }
++    }
++}
++
++/* eslint-enable @stylistic/max-statements-per-line, no-void */
 diff --git a/src/scripts/community/api.js b/src/scripts/community/api.js
 new file mode 100644
 index 0000000000000000000000000000000000000000..09d13e3658fa784fcf8cbdb682f37c58208ce14c
@@ -7670,10 +8123,10 @@ index 0000000000000000000000000000000000000000..7ee1c4df38f3e7c3aa803ede89d2463f
 +});
 diff --git a/src/scripts/community/community.scss b/src/scripts/community/community.scss
 new file mode 100644
-index 0000000000000000000000000000000000000000..a9ac3cf4830b286dd77bd66d3d6b48eac0d20f91
+index 0000000000000000000000000000000000000000..79cdf9e57b8953d2881d4ac7804b15b65bf3acb3
 --- /dev/null
 +++ b/src/scripts/community/community.scss
-@@ -0,0 +1,206 @@
+@@ -0,0 +1,222 @@
 +.communityPresenceButton { width: auto !important; min-width: 3.2em; gap: .2em; padding-inline: .65em !important; }
 +.communityPresenceButton.communityUnavailable { opacity: .55; }
 +.communityPresenceLabel { font-size: .86em; }
@@ -7880,6 +8333,22 @@ index 0000000000000000000000000000000000000000..a9ac3cf4830b286dd77bd66d3d6b48ea
 +@media (max-height: 500px) { .communityChatPlayback .communityChatPanel { position: fixed; inset: 0; width: 100%; height: 100dvh; margin: 0; border-radius: 0; } .communityChatPlayback .communityChatPanel:not([hidden]) + * { display: none; } }
 +
 +.communityChatDock.communityChatPlayback.communityChatControlsHidden .communityChatLauncher { opacity: 0; visibility: hidden; pointer-events: none; }
++
++.communityAnnouncementDialog { color: inherit; background: rgba(30,30,30,.98); border: 0; border-radius: .6em; width: min(28em, calc(100vw - 2em)); padding: 1.5em; box-shadow: 0 12px 40px #0009; }
++.communityAnnouncementDialog::backdrop { background: #0009; }
++.communityAnnouncementDialog h2 { margin: .2em 0 .6em; }
++.communityAnnouncementBadge { margin: 0; color: #00a4dc; font-size: .85em; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
++.communityAnnouncementBody { white-space: pre-line; line-height: 1.45; }
++.communityAnnouncementButtons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .6em; margin-top: 1.2em; }
++.communityAnnouncementButtons button { font: inherit; padding: .55em 1.1em; border-radius: .3em; border: 0; cursor: pointer; }
++.communityAnnouncementClose { background: #ffffff1f; color: inherit; }
++.communityAnnouncementGo { background: #00a4dc; color: #fff; }
++.communityAnnouncementAdmin { margin: 1em 0 2em; padding: 1em 1.2em; border-radius: .5em; background: #ffffff0d; }
++.communityAnnouncementAdmin h2 { margin-top: 0; }
++.communityAnnouncementCurrent { margin-bottom: 1em; padding-bottom: 1em; border-bottom: 1px solid #ffffff1f; }
++.communityAnnouncementForm { display: grid; gap: .4em; max-width: 40em; }
++.communityAnnouncementForm input, .communityAnnouncementForm textarea, .communityAnnouncementForm select { font: inherit; padding: .5em; border-radius: .3em; border: 1px solid #ffffff33; background: #0006; color: inherit; }
++.communityAnnouncementForm label { margin-top: .5em; font-weight: 600; }
 diff --git a/src/scripts/community/emojiDisplay.js b/src/scripts/community/emojiDisplay.js
 new file mode 100644
 index 0000000000000000000000000000000000000000..569594ed88d73b8a267697621ec4ef96b079c9a4
@@ -10199,3 +10668,6 @@ index 596b96f708af831178fc746da0e125300eaa9980..8f31f3c788b4462d7c26b86aa158ba90
 +    "RemoveFromContinueWatching": "Remove from Continue Watching",
 +    "RemovedFromContinueWatching": "Removed from Continue Watching"
  }
+-- 
+2.43.0
+
