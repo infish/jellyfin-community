@@ -4,7 +4,7 @@ WORKDIR /src
 COPY upstream/jellyfin-web/package.json upstream/jellyfin-web/package-lock.json upstream/jellyfin-web/.npmrc ./
 RUN npm ci
 COPY upstream/jellyfin-web/ ./
-RUN npm run build:check && npm run build:production
+RUN npm run build:check && npm run build:production && npm run escheck
 # Include installed dependency sources as well as the modified web source.
 # Export this stage for every distributed release, before publishing its images.
 RUN mkdir /release && tar --exclude='./.git' --exclude='./dist' -czf /release/jellyfin-web-corresponding-source.tar.gz .
