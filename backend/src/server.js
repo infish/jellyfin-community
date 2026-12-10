@@ -9,6 +9,7 @@ import { registerRequestBoard } from './requestBoard.js';
 import { registerMediaReports } from './mediaReports.js';
 import { registerStats } from './stats/routes.js';
 import { registerAnnouncements } from './announcements.js';
+import { registerClientErrors } from './clientErrors.js';
 
 const cleanText = value => typeof value === 'string' ? value.trim() : '';
 const codePoints = value => [...value].length;
@@ -56,6 +57,7 @@ export function buildServer(overrides = {}) {
     registerStats(app, store, upstreams, config);
     registerMediaReports(app, store, upstreams);
     registerAnnouncements(app, store);
+    registerClientErrors(app);
 
     app.put('/api/community/presence/heartbeat', async request => {
         requireFeature(config.presenceEnabled, 'Presence');

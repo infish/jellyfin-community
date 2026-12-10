@@ -31,6 +31,7 @@ with two-way report tickets and a one-time What's new popup.
  src/components/itemContextMenu.js             |   18 +
  src/components/itemContextMenu.resume.test.ts |   52 +
  src/components/removeFromContinueWatching.ts  |   27 +
+ src/index.html                                |   65 +
  src/scripts/community/analytics.js            |  560 ++++
  src/scripts/community/analytics.scss          |  119 +
  src/scripts/community/analytics.test.ts       |  175 +
@@ -70,12 +71,13 @@ with two-way report tickets and a one-time What's new popup.
  src/scripts/community/requestBoard.test.ts    |   79 +
  src/scripts/community/socialWidgets.js        |  104 +
  src/scripts/community/socialWidgets.test.ts   |    9 +
+ src/scripts/community/tvErrorReporter.test.ts |   78 +
  src/scripts/community/useReportsSummary.ts    |   18 +
  src/scripts/libraryMenu.js                    |   20 +
  src/strings/cs.json                           |    4 +-
  src/strings/en-us.json                        |    4 +-
  webpack.common.js                             |    1 +
- 71 files changed, 6591 insertions(+), 1199 deletions(-)
+ 73 files changed, 6734 insertions(+), 1199 deletions(-)
  create mode 100644 src/apps/legacy/controllers/analytics.html
  create mode 100644 src/apps/legacy/controllers/analytics.js
  create mode 100644 src/apps/legacy/controllers/community.html
@@ -130,6 +132,7 @@ with two-way report tickets and a one-time What's new popup.
  create mode 100644 src/scripts/community/requestBoard.test.ts
  create mode 100644 src/scripts/community/socialWidgets.js
  create mode 100644 src/scripts/community/socialWidgets.test.ts
+ create mode 100644 src/scripts/community/tvErrorReporter.test.ts
  create mode 100644 src/scripts/community/useReportsSummary.ts
 
 diff --git a/package-lock.json b/package-lock.json
@@ -6451,6 +6454,82 @@ index 0000000000000000000000000000000000000000..dbb265851ed9863497ef5e8a2aaceeb4
 +    });
 +    await queryClient.invalidateQueries({ queryKey: ['User', userId, 'ResumeItems'] });
 +}
+diff --git a/src/index.html b/src/index.html
+index cf9c21ce165477faf5985072abc3860f369f124f..5559fae967ae6e2cec30b97e21d7f7a30a7a9aa3 100644
+--- a/src/index.html
++++ b/src/index.html
+@@ -85,6 +85,71 @@
+             left: 0;
+         }
+     </style>
++    <script id="tvErrorReporter">
++        // Old TV browsers fail silently. On TV clients, send uncaught errors to the
++        // community service so an administrator can read them. Plain ES5 on purpose:
++        // this runs before the app bundle, on browsers as old as Chrome 38.
++        (function () {
++            var ua = navigator.userAgent || '';
++            if (!/Web0S|webOS|Tizen|SmartTV|SMART-TV/i.test(ua)) return;
++            var queue = [];
++            var sent = 0;
++            var timer = null;
++            function token() {
++                try {
++                    var servers = JSON.parse(localStorage.getItem('jellyfin_credentials') || '{}').Servers || [];
++                    for (var i = 0; i < servers.length; i++) if (servers[i].AccessToken) return servers[i].AccessToken;
++                } catch (e) { /* no stored sign-in */ }
++                return null;
++            }
++            function flush() {
++                timer = null;
++                var auth = token();
++                if (!auth || !queue.length) { if (queue.length) timer = setTimeout(flush, 5000); return; }
++                var entries = queue.splice(0, 20);
++                try {
++                    var xhr = new XMLHttpRequest();
++                    xhr.open('POST', '/api/community/client-errors', true);
++                    xhr.setRequestHeader('Content-Type', 'application/json');
++                    xhr.setRequestHeader('Authorization', 'Bearer ' + auth);
++                    xhr.send(JSON.stringify({ userAgent: ua, page: String(location.hash || location.pathname).slice(0, 300), entries: entries }));
++                } catch (e) { /* reporting must never break the app */ }
++                if (queue.length) timer = setTimeout(flush, 2000);
++            }
++            function describe(value) {
++                if (value && value.stack) return String(value.stack);
++                if (value && value.message) return String(value.message);
++                try { return typeof value === 'string' ? value : JSON.stringify(value); } catch (e) { return String(value); }
++            }
++            function report(kind, message, stack, source) {
++                if (sent >= 60) return;
++                sent++;
++                queue.push({ kind: kind, message: String(message || '').slice(0, 1000), stack: String(stack || '').slice(0, 4000), source: source || '', at: new Date().toISOString() });
++                if (!timer) timer = setTimeout(flush, 2000);
++            }
++            window.addEventListener('error', function (event) {
++                var target = event.target;
++                if (target && target !== window && (target.src || target.href)) {
++                    report('error', 'Failed to load ' + (target.src || target.href), '', target.tagName);
++                    return;
++                }
++                report('error', event.message, event.error && event.error.stack, (event.filename || '') + ':' + event.lineno + ':' + event.colno);
++            }, true);
++            window.addEventListener('unhandledrejection', function (event) {
++                report('rejection', describe(event.reason), event.reason && event.reason.stack, '');
++            });
++            if (window.console && console.error) {
++                var original = console.error;
++                console.error = function () {
++                    var parts = [];
++                    for (var i = 0; i < arguments.length; i++) parts.push(describe(arguments[i]));
++                    report('console', parts.join(' '), '', '');
++                    return original.apply(console, arguments);
++                };
++            }
++            report('hello', 'Error reporter active', '', '');
++        })();
++    </script>
+ </head>
+ <body dir="ltr">
+     <div id="reactRoot">
 diff --git a/src/scripts/community/analytics.js b/src/scripts/community/analytics.js
 new file mode 100644
 index 0000000000000000000000000000000000000000..6660bcb59708ec5b1f7c7651fb6888927ca9d1ee
@@ -10618,6 +10697,90 @@ index 0000000000000000000000000000000000000000..3c973da52cb3b10b97e52be26158e46a
 +    const dot=onlineDot('self'); document.body.append(dot);
 +    updateOnline([{id:'self',name:'Self'}]); expect(dot.hidden).toBe(false); expect(dot.getAttribute('aria-label')).toBe('Online');
 +    updateOnline([]); expect(dot.hidden).toBe(true); dot.remove();
++});
+diff --git a/src/scripts/community/tvErrorReporter.test.ts b/src/scripts/community/tvErrorReporter.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..b17006b6a6375f761f0cd8a0e921d395cc8e676a
+--- /dev/null
++++ b/src/scripts/community/tvErrorReporter.test.ts
+@@ -0,0 +1,78 @@
++import { readFileSync } from 'node:fs';
++import { resolve } from 'node:path';
++import { parse } from 'acorn';
++import { afterEach, beforeEach, expect, test, vi } from 'vitest';
++
++const html = readFileSync(resolve(__dirname, '../../index.html'), 'utf8');
++const source = /<script id="tvErrorReporter">([\s\S]*?)<\/script>/.exec(html)![1];
++const tv = 'Mozilla/5.0 (Web0S; Linux/SmartTV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/38.0.2125.122 Safari/537.36 WebAppManager';
++interface Entry { kind: string; message: string; source: string }
++let sent: { url: string; headers: Record<string, string>; body: { userAgent: string; entries: Entry[] } }[] = [];
++const originalConsoleError = console.error;
++
++class FakeXhr {
++    url = '';
++    headers: Record<string, string> = {};
++    open(_method: string, url: string) { this.url = url; }
++    setRequestHeader(name: string, value: string) { this.headers[name] = value; }
++    send(body: string) { sent.push({ url: this.url, headers: this.headers, body: JSON.parse(body) }); }
++}
++
++beforeEach(() => {
++    sent = [];
++    vi.useFakeTimers();
++    vi.stubGlobal('XMLHttpRequest', FakeXhr);
++    localStorage.setItem('jellyfin_credentials', JSON.stringify({ Servers: [{ AccessToken: 'tv-token' }] }));
++});
++afterEach(() => {
++    console.error = originalConsoleError;
++    vi.useRealTimers();
++    vi.unstubAllGlobals();
++    vi.restoreAllMocks();
++    localStorage.clear();
++});
++
++function run(ua: string) {
++    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(ua);
++    // eslint-disable-next-line sonarjs/code-eval
++    new Function(source)();
++}
++
++test('the reporter is plain ES5, so it parses on Chrome 38', () => {
++    expect(() => parse(source, { ecmaVersion: 5 })).not.toThrow();
++});
++
++test('a TV reports errors and console errors with its sign-in token', () => {
++    vi.spyOn(console, 'error').mockImplementation(() => undefined);
++    run(tv);
++    window.dispatchEvent(new ErrorEvent('error', { message: 'Uncaught TypeError: undefined is not a function', filename: 'main.js', lineno: 3, colno: 7, error: new TypeError('undefined is not a function') }));
++    console.error('Playback failed', { code: 1 });
++    vi.advanceTimersByTime(2500);
++    expect(sent).toHaveLength(1);
++    expect(sent[0].url).toBe('/api/community/client-errors');
++    expect(sent[0].headers.Authorization).toBe('Bearer tv-token');
++    expect(sent[0].body.userAgent).toBe(tv);
++    expect(sent[0].body.entries.map((e) => e.kind)).toEqual(['hello', 'error', 'console']);
++    expect(sent[0].body.entries[1].source).toBe('main.js:3:7');
++    expect(sent[0].body.entries[2].message).toBe('Playback failed {"code":1}');
++});
++
++test('reports wait until someone is signed in', () => {
++    localStorage.clear();
++    run(tv);
++    vi.advanceTimersByTime(2500);
++    expect(sent).toHaveLength(0);
++    localStorage.setItem('jellyfin_credentials', JSON.stringify({ Servers: [{ AccessToken: 'later' }] }));
++    vi.advanceTimersByTime(5000);
++    expect(sent).toHaveLength(1);
++    expect(sent[0].headers.Authorization).toBe('Bearer later');
++});
++
++test('desktop and phone browsers send nothing', () => {
++    const listen = vi.spyOn(window, 'addEventListener');
++    run('Mozilla/5.0 (Windows NT 10.0) Chrome/140.0.0.0 Safari/537.36');
++    vi.advanceTimersByTime(10000);
++    expect(listen).not.toHaveBeenCalled();
++    expect(console.error).toBe(originalConsoleError);
++    expect(sent).toHaveLength(0);
 +});
 diff --git a/src/scripts/community/useReportsSummary.ts b/src/scripts/community/useReportsSummary.ts
 new file mode 100644
