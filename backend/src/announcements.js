@@ -14,6 +14,8 @@ const MAX_BASE64_LENGTH = 4 * Math.ceil(MAX_IMAGE_BYTES / 3);
 const BODY_LIMIT = MAX_IMAGES * MAX_BASE64_LENGTH + 16 * 1024;
 const PNG = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 const ID = /^[0-9a-f-]{36}$/;
+// Unseen announcements queue up, oldest first; anything older than this is no longer news.
+const QUEUE_DAYS = 30;
 // Buttons may only point at fixed in-app pages, never at arbitrary links.
 export const ANNOUNCEMENT_ACTIONS = {
     none: null,
@@ -76,10 +78,14 @@ export function registerAnnouncements(app, store) {
         created_at AS createdAt, (SELECT COUNT(*) FROM announcement_images i WHERE i.announcement_id = announcements.id) AS imageCount
         FROM announcements
         WHERE ended_at IS NULL ORDER BY created_at DESC, id DESC LIMIT 1`);
+    const nextFor = db.prepare(`SELECT id, title, body, action, button_label AS buttonLabel, close_label AS closeLabel,
+        created_at AS createdAt, (SELECT COUNT(*) FROM announcement_images i WHERE i.announcement_id = a.id) AS imageCount
+        FROM announcements a
+        WHERE ended_at IS NULL AND created_at >= ?
+          AND NOT EXISTS (SELECT 1 FROM announcement_dismissals d WHERE d.announcement_id = a.id AND d.user_id = ?)
+        ORDER BY created_at ASC, id ASC LIMIT 1`);
     const byId = db.prepare('SELECT id, ended_at AS endedAt FROM announcements WHERE id = ?');
-    const dismissed = db.prepare('SELECT 1 FROM announcement_dismissals WHERE announcement_id = ? AND user_id = ?');
     const dismiss = db.prepare('INSERT OR IGNORE INTO announcement_dismissals VALUES (?, ?, ?)');
-    const endAll = db.prepare('UPDATE announcements SET ended_at = ? WHERE ended_at IS NULL');
     const endOne = db.prepare('UPDATE announcements SET ended_at = ? WHERE id = ? AND ended_at IS NULL');
     const insert = db.prepare(`INSERT INTO announcements (id, title, body, action, button_label, close_label, created_by, created_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
@@ -99,12 +105,11 @@ export function registerAnnouncements(app, store) {
     };
     const requireAdmin = request => { if (!request.communityUser.isAdmin) throw fail(403, 'Administrator access is required.'); };
 
-    // What this person still needs to see (null once they have dismissed it).
+    // The oldest announcement this person has not seen yet (null once they have seen them all).
     app.get(`${ROOT}/current`, async (request, reply) => {
         reply.header('Cache-Control', 'private, no-store');
-        const row = active.get();
-        if (!row || dismissed.get(row.id, request.communityUser.id)) return { announcement: null };
-        return { announcement: present(row) };
+        const row = nextFor.get(now() - QUEUE_DAYS * 86400000, request.communityUser.id);
+        return { announcement: row ? present(row) : null };
     });
 
     // Images are as public to signed-in people as the announcement itself.
@@ -125,7 +130,7 @@ export function registerAnnouncements(app, store) {
         return { ok: true };
     });
 
-    // Admin view: the running announcement and who has seen it so far.
+    // Admin view: the newest running announcement and who has seen it so far.
     app.get(`${ROOT}/admin`, async (request, reply) => {
         requireAdmin(request);
         reply.header('Cache-Control', 'private, no-store');
@@ -134,7 +139,8 @@ export function registerAnnouncements(app, store) {
         return { announcement: present(row) || null, people, actions: Object.keys(ANNOUNCEMENT_ACTIONS) };
     });
 
-    // Publishing replaces whatever was showing before. The author counts as having seen it.
+    // Publishing queues after earlier ones: people who missed those still see them first.
+    // The author counts as having seen it.
     app.post(ROOT, { bodyLimit: BODY_LIMIT }, async (request, reply) => {
         requireAdmin(request);
         const title = clean(request.body?.title);
@@ -152,7 +158,6 @@ export function registerAnnouncements(app, store) {
         const time = now();
         db.exec('BEGIN');
         try {
-            endAll.run(time);
             insert.run(id, title, body, action, buttonLabel, closeLabel, request.communityUser.id, time);
             images.forEach((item, position) => insertImage.run(id, position, item.type, item.bytes));
             dismiss.run(id, request.communityUser.id, time);

@@ -43,8 +43,8 @@ with two-way report tickets and a one-time What's new popup.
  src/scripts/community/analytics.js            |  560 ++++
  src/scripts/community/analytics.scss          |  119 +
  src/scripts/community/analytics.test.ts       |  175 +
- src/scripts/community/announcement.js         |  101 +
- src/scripts/community/announcement.test.ts    |   94 +
+ src/scripts/community/announcement.js         |  104 +
+ src/scripts/community/announcement.test.ts    |  112 +
  src/scripts/community/announcementAdmin.js    |  185 ++
  src/scripts/community/api.js                  |   77 +
  src/scripts/community/chat.js                 |  266 ++
@@ -88,7 +88,7 @@ with two-way report tickets and a one-time What's new popup.
  src/strings/en-us.json                        |    4 +-
  src/types/dompurify-legacy.d.ts               |    5 +
  webpack.common.js                             |    2 +
- 84 files changed, 6884 insertions(+), 1212 deletions(-)
+ 84 files changed, 6905 insertions(+), 1212 deletions(-)
  create mode 100644 src/apps/legacy/controllers/analytics.html
  create mode 100644 src/apps/legacy/controllers/analytics.js
  create mode 100644 src/apps/legacy/controllers/community.html
@@ -7636,10 +7636,10 @@ index 0000000000000000000000000000000000000000..d1c385680a3c1620d4c2c2b6196d9dd1
 +});
 diff --git a/src/scripts/community/announcement.js b/src/scripts/community/announcement.js
 new file mode 100644
-index 0000000000000000000000000000000000000000..d0344d072a03399ac3d3e0b551f5637db6ad508a
+index 0000000000000000000000000000000000000000..bb701ed8d862e75b10ddb09b24514981b134c220
 --- /dev/null
 +++ b/src/scripts/community/announcement.js
-@@ -0,0 +1,101 @@
+@@ -0,0 +1,104 @@
 +import { householdFeaturesEnabled } from './clientCompatibility';
 +import { communityFetch, communityImage } from './api';
 +import './community.scss';
@@ -7715,17 +7715,20 @@ index 0000000000000000000000000000000000000000..d0344d072a03399ac3d3e0b551f5637d
 +    return root;
 +}
 +
-+/** Shows the current announcement if this person has not seen it yet. Safe to call on every home visit. */
++/** Shows the oldest announcement this person has not seen yet, then the next ones in turn. Safe to call on every home visit. */
 +export function showAnnouncementOnce() {
 +    if (!householdFeaturesEnabled() || pending || dialog) return pending;
 +    pending = (async () => {
 +        try {
 +            const { announcement } = await communityFetch('/announcements/current');
 +            if (!announcement || dialog) return;
++            const page = window.location.hash;
 +            dialog = announcementDialog(announcement, {
 +                onClose: () => {
 +                    dialog = null;
 +                    communityFetch(`/announcements/${encodeURIComponent(announcement.id)}/dismiss`, { method: 'PUT' })
++                        // Several can be waiting: show the next one straight away, unless its button took them elsewhere.
++                        .then(() => { if (window.location.hash === page) return showAnnouncementOnce(); })
 +                        .catch(error => console.debug('Could not save announcement dismissal', error));
 +                }
 +            });
@@ -7743,10 +7746,10 @@ index 0000000000000000000000000000000000000000..d0344d072a03399ac3d3e0b551f5637d
 +/* eslint-enable @stylistic/max-statements-per-line */
 diff --git a/src/scripts/community/announcement.test.ts b/src/scripts/community/announcement.test.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..359cdf62c8a64f18b9d710989b49991c664cf484
+index 0000000000000000000000000000000000000000..8c643cbc2340c0de7a004a99f9a2550da4b9bd24
 --- /dev/null
 +++ b/src/scripts/community/announcement.test.ts
-@@ -0,0 +1,94 @@
+@@ -0,0 +1,112 @@
 +import { afterEach, expect, test, vi } from 'vitest';
 +vi.mock('./api', () => ({ communityFetch: vi.fn(), communityImage: vi.fn() }));
 +import { communityFetch, communityImage } from './api';
@@ -7804,6 +7807,24 @@ index 0000000000000000000000000000000000000000..359cdf62c8a64f18b9d710989b49991c
 +    expect(communityFetch).toHaveBeenCalledWith(`/announcements/${announcement.id}/dismiss`, { method: 'PUT' });
 +});
 +
++test('waiting announcements are shown one after the other', async () => {
++    const second = { ...announcement, id: '66666666-7777-8888-9999-000000000000', title: 'Second', button: null, images: [] };
++    const queue = [{ ...announcement, images: [] }, second];
++    vi.mocked(communityFetch).mockImplementation(async path => {
++        if (path === '/announcements/current') return { announcement: queue[0] ?? null };
++        queue.shift();
++        return { ok: true };
++    });
++    await showAnnouncementOnce();
++    expect(document.querySelector('h2')?.textContent).toBe('New: reports');
++    (document.querySelector('.communityAnnouncementClose') as HTMLButtonElement).click();
++    await vi.waitFor(() => expect(document.querySelector('h2')?.textContent).toBe('Second'));
++    (document.querySelector('.communityAnnouncementClose') as HTMLButtonElement).click();
++    await vi.waitFor(() => expect(communityFetch).toHaveBeenCalledWith(`/announcements/${second.id}/dismiss`, { method: 'PUT' }));
++    await vi.waitFor(() => expect(vi.mocked(communityFetch).mock.calls.filter(([path]) => path === '/announcements/current')).toHaveLength(3));
++    expect(document.querySelector('.communityAnnouncementDialog')).toBeNull();
++});
++
 +test('does nothing when there is nothing new or the service is down', async () => {
 +    vi.spyOn(console, 'debug').mockImplementation(() => undefined);
 +    vi.mocked(communityFetch).mockResolvedValueOnce({ announcement: null });
@@ -7843,7 +7864,7 @@ index 0000000000000000000000000000000000000000..359cdf62c8a64f18b9d710989b49991c
 +});
 diff --git a/src/scripts/community/announcementAdmin.js b/src/scripts/community/announcementAdmin.js
 new file mode 100644
-index 0000000000000000000000000000000000000000..87666b0fa6a689955ec537ba86df87d680a60480
+index 0000000000000000000000000000000000000000..a893f2b008736b63c2206ac35dfc3937b81eec15
 --- /dev/null
 +++ b/src/scripts/community/announcementAdmin.js
 @@ -0,0 +1,185 @@
@@ -7911,7 +7932,7 @@ index 0000000000000000000000000000000000000000..87666b0fa6a689955ec537ba86df87d6
 +    render() {
 +        const { announcement, people } = this.data;
 +        const heading = element('h2', '', "What's new popup");
-+        const intro = element('p', 'communityMuted', 'Everyone sees this once, the next time they open the home screen. Publishing a new one replaces the old one.');
++        const intro = element('p', 'communityMuted', 'Everyone sees this once, the next time they open the home screen. Publishing a new one adds it to the queue: people who missed earlier ones see those first, one after the other.');
 +        const parts = [heading, intro];
 +        if (announcement) parts.push(this.renderCurrent(announcement, people));
 +        parts.push(this.renderForm(announcement));
