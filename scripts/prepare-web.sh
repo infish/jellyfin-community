@@ -1,4 +1,8 @@
 #!/bin/sh
+# Fetch the pinned Jellyfin Web source and add our changes on top:
+#   1. copy our own files from web/ (one commit), then
+#   2. apply the small per-feature edits to Jellyfin's files from patches/, in order.
+# See docs/WEB-CHANGES.md for how to change a feature.
 set -eu
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 base=0e83c6a724b31f3e9b5a499244331a288c060a4a
@@ -14,5 +18,17 @@ git -C "$target" remote add origin https://github.com/jellyfin/jellyfin-web.git
 git -C "$target" fetch --depth=1 origin "$base"
 git -C "$target" checkout --detach FETCH_HEAD
 test "$(git -C "$target" rev-parse HEAD)" = "$base"
-git -C "$target" -c user.name='Jellyfin Community Build' -c user.email='build@localhost' \
-    am "$root/patches/0001-Add-household-community-interface.patch"
+gitc() {
+    git -C "$target" -c user.name='Jellyfin Household Maintainer' -c user.email='maintainer@localhost' "$@"
+}
+# Our own files must not replace any of Jellyfin's files.
+(cd "$root/web" && find . -type f) | while read -r f; do
+    if [ -e "$target/$f" ]; then
+        echo "web/$f would overwrite a Jellyfin file; change it with a patch instead." >&2
+        exit 1
+    fi
+done
+cp -R "$root/web/." "$target/"
+gitc add -A
+gitc commit -q -m 'Add community files from web/'
+gitc am "$root"/patches/*.patch

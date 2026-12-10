@@ -28,7 +28,9 @@ The unpushed chat expansion is available for local review; see [chat preview not
 
 ## Commands
 
-For a fresh clone, fetch the pinned upstream source and apply our patch first:
+For a fresh clone, fetch the pinned upstream source and add our changes first
+(our own files from `web/`, then the per-feature edits in `patches/`; see
+[docs/WEB-CHANGES.md](docs/WEB-CHANGES.md)):
 
 ```bash
 sh scripts/prepare-web.sh
@@ -74,7 +76,7 @@ For a consistent community backup, stop its writer before archiving the volume o
 
 Web rollback means switching to the previous pinned web image and clearing stale browser/service-worker caches. Backend rollback requires the matching database backup and old image. Jellyfin 12 database rollback requires a full restore; changing an image tag is insufficient.
 
-To refresh upstream, check out an explicit tag, verify its commit, apply `patches/0001-Add-household-community-interface.patch`, inspect conflicts in home/header/menu/routes, and rerun typecheck, build, identity/request/browser, and playback tests. Never update automatically.
+To refresh upstream, check out an explicit tag, verify its commit, follow "Moving to a new Jellyfin Web version" in [docs/WEB-CHANGES.md](docs/WEB-CHANGES.md), and rerun typecheck, build, identity/request/browser, and playback tests. Never update automatically.
 
 ## Scope and licensing
 

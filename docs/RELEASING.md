@@ -9,7 +9,7 @@ them without credentials. The workflow publishes only linux/amd64 initially.
 Before a tag:
 
 1. Run backend checks, the focused Community tests, typecheck and production
-   build. Confirm the patch applies to the exact pinned upstream source.
+   build. Confirm the patches apply to the exact pinned upstream source.
 2. Review current dependency/security advisories. The older verification record
    is not a current security pass. Resolve material findings before exposing
    the build publicly as a production service.

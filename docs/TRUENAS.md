@@ -71,7 +71,7 @@ the exact lines from that release's `IMAGES.txt`. Take a consistent database
 backup before a backend/schema change.
 
 For a future Jellyfin upgrade, prepare a separate candidate with the matching
-Web source version, reapply the patch, resolve conflicts, build/test and repeat
+Web source version, reapply the patches (docs/WEB-CHANGES.md), resolve conflicts, build/test and repeat
 the browser/playback checks before changing the production server or gateway.
 Pinned versions still need reviewed security updates; pinning does not make
 them permanently safe or compatible.

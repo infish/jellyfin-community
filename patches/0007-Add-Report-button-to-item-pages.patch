@@ -1,0 +1,78 @@
+From: Jellyfin Household Maintainer <maintainer@localhost>
+Subject: [PATCH] Add Report button to item pages
+
+---
+ src/apps/legacy/controllers/itemDetails/index.html | 6 ++++++
+ src/apps/legacy/controllers/itemDetails/index.js   | 9 +++++++++
+ 2 files changed, 15 insertions(+)
+
+diff --git a/src/apps/legacy/controllers/itemDetails/index.html b/src/apps/legacy/controllers/itemDetails/index.html
+index 36da0671f84d8c30f876ff8124036d6470506074..ec31876c0c47e968714559ad0d2de555b65eb227 100644
+--- a/src/apps/legacy/controllers/itemDetails/index.html
++++ b/src/apps/legacy/controllers/itemDetails/index.html
+@@ -82,6 +82,12 @@
+                         </div>
+                     </button>
+ 
++                    <button is="emby-button" type="button" class="button-flat btnMediaReport hide detailButton" title="Report">
++                        <div class="detailButton-content">
++                            <span class="material-icons detailButton-icon flag" aria-hidden="true"></span>
++                        </div>
++                    </button>
++
+                     <button is="emby-button" type="button" class="button-flat btnMoreCommands hide detailButton" title="${ButtonMore}">
+                         <div class="detailButton-content">
+                             <span class="material-icons detailButton-icon more_vert" aria-hidden="true"></span>
+diff --git a/src/apps/legacy/controllers/itemDetails/index.js b/src/apps/legacy/controllers/itemDetails/index.js
+index b2f7a3eab3f062291a63bd5bf5e3598c87cbad5d..b89cb7ef43686f3a61d506bc276a8b0f8460b559 100755
+--- a/src/apps/legacy/controllers/itemDetails/index.js
++++ b/src/apps/legacy/controllers/itemDetails/index.js
+@@ -31,6 +31,7 @@ import { ItemAction } from 'constants/itemAction';
+ import globalize from 'lib/globalize';
+ import { ServerConnections } from 'lib/jellyfin-apiclient';
+ import browser from 'scripts/browser';
++import { canReportMedia, showMediaReport } from 'scripts/community/mediaReportDialog';
+ import datetime from 'scripts/datetime';
+ import dom from 'utils/dom';
+ import { renderComponent } from 'utils/reactUtils';
+@@ -1921,11 +1922,14 @@ export default function (view, params) {
+ 
+     function reload(instance, page, pageParams) {
+         loading.show();
++        const reportButton = page.querySelector('.btnMediaReport');
++        reportButton.classList.add('hide');
+ 
+         const apiClient = getApiClient();
+ 
+         Promise.all([getPromise(apiClient, pageParams), apiClient.getCurrentUser()]).then(([item, user]) => {
+             currentItem = item;
++            reportButton.classList.toggle('hide', !canReportMedia(item));
+             reloadFromItem(instance, page, pageParams, item, user);
+         }).catch((error) => {
+             console.error('failed to get item or current user: ', error);
+@@ -2095,6 +2099,7 @@ export default function (view, params) {
+     }
+ 
+     let currentItem;
++    let reportDialog;
+     const self = this;
+ 
+     function init() {
+@@ -2110,6 +2115,9 @@ export default function (view, params) {
+         bindAll(view, '.btnCancelSeriesTimer', 'click', onCancelSeriesTimerClick);
+         bindAll(view, '.btnCancelTimer', 'click', onCancelTimerClick);
+         bindAll(view, '.btnDownload', 'click', onDownloadClick);
++        view.querySelector('.btnMediaReport').addEventListener('click', () => {
++            if (!reportDialog?.open && canReportMedia(currentItem)) reportDialog = showMediaReport(currentItem);
++        });
+         view.querySelector('.trackSelections').addEventListener('submit', onTrackSelectionsSubmit);
+         view.querySelector('.btnSplitVersions').addEventListener('click', function () {
+             splitVersions(self, view, apiClient, params);
+@@ -2146,6 +2154,7 @@ export default function (view, params) {
+             itemShortcuts.on(view.querySelector('.nameContainer'));
+         });
+         view.addEventListener('viewbeforehide', function () {
++            reportDialog?.close();
+             itemShortcuts.off(view.querySelector('.nameContainer'));
+             self._unsubscribeUserData?.();
+             self._unsubscribeUserData = null;

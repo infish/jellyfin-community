@@ -1,0 +1,106 @@
+From: Jellyfin Household Maintainer <maintainer@localhost>
+Subject: [PATCH] Use DOMPurify through the old-TV wrapper
+
+Import DOMPurify via scripts/dompurify, which falls back to 2.5.9 where 3.x
+throws (Chromium 38 on webOS 3), and let Babel transpile both copies.
+---
+ src/apps/legacy/controllers/itemDetails/index.js   | 2 +-
+ src/apps/legacy/controllers/session/login/index.js | 2 +-
+ src/components/ConnectionErrorPage.tsx             | 2 +-
+ src/components/MarkdownBox.tsx                     | 2 +-
+ src/components/dialog/dialog.js                    | 2 +-
+ src/components/listview/listview.js                | 2 +-
+ src/plugins/htmlVideoPlayer/plugin.js              | 2 +-
+ webpack.common.js                                  | 2 ++
+ 8 files changed, 9 insertions(+), 7 deletions(-)
+
+diff --git a/src/apps/legacy/controllers/itemDetails/index.js b/src/apps/legacy/controllers/itemDetails/index.js
+index ee58d24f71548379bb20e81132dcedb10515b5b9..b2f7a3eab3f062291a63bd5bf5e3598c87cbad5d 100755
+--- a/src/apps/legacy/controllers/itemDetails/index.js
++++ b/src/apps/legacy/controllers/itemDetails/index.js
+@@ -3,7 +3,7 @@ import { ItemFields } from '@jellyfin/sdk/lib/generated-client/models/item-field
+ import { PersonKind } from '@jellyfin/sdk/lib/generated-client/models/person-kind';
+ import { getLibraryApi } from '@jellyfin/sdk/lib/utils/api/library-api';
+ import { intervalToDuration } from 'date-fns';
+-import DOMPurify from 'dompurify';
++import DOMPurify from 'scripts/dompurify';
+ import escapeHtml from 'escape-html';
+ import markdownIt from 'markdown-it';
+ import isEqual from 'lodash-es/isEqual';
+diff --git a/src/apps/legacy/controllers/session/login/index.js b/src/apps/legacy/controllers/session/login/index.js
+index dad0b7df2b5a979f5ce3dd0ad1ec7dab1e56c470..1c77d9ad8ab119b302a009cf9e8768d59c8251f9 100644
+--- a/src/apps/legacy/controllers/session/login/index.js
++++ b/src/apps/legacy/controllers/session/login/index.js
+@@ -1,4 +1,4 @@
+-import createDOMPurify from 'dompurify';
++import createDOMPurify from 'scripts/dompurify';
+ import markdownIt from 'markdown-it';
+ 
+ import { AppFeature } from 'constants/appFeature';
+diff --git a/src/components/ConnectionErrorPage.tsx b/src/components/ConnectionErrorPage.tsx
+index cdc3cc2d3bcc597beafc5c012c8c3d5bd8ea4d5d..0af03121614d3a3db12ace3245d123ead24ec353 100644
+--- a/src/components/ConnectionErrorPage.tsx
++++ b/src/components/ConnectionErrorPage.tsx
+@@ -1,4 +1,4 @@
+-import DOMPurify from 'dompurify';
++import DOMPurify from 'scripts/dompurify';
+ import React, { FC, useCallback, useEffect, useState } from 'react';
+ 
+ import { appHost } from 'components/apphost';
+diff --git a/src/components/MarkdownBox.tsx b/src/components/MarkdownBox.tsx
+index 5274b7e7967382530265a9b8fbd53755dde31761..1a895830fc8b1dc2f40d863688fe192b231f03e8 100644
+--- a/src/components/MarkdownBox.tsx
++++ b/src/components/MarkdownBox.tsx
+@@ -1,5 +1,5 @@
+ import Box from '@mui/material/Box/Box';
+-import DOMPurify from 'dompurify';
++import DOMPurify from 'scripts/dompurify';
+ import markdownIt from 'markdown-it';
+ import React, { type FC } from 'react';
+ 
+diff --git a/src/components/dialog/dialog.js b/src/components/dialog/dialog.js
+index 3c4d9e7f2f58d541283c96e3eb4ff22722c4b7f6..0d2885458cb066a53799bc384b6a738e2b02cda7 100644
+--- a/src/components/dialog/dialog.js
++++ b/src/components/dialog/dialog.js
+@@ -1,4 +1,4 @@
+-import DOMPurify from 'dompurify';
++import DOMPurify from 'scripts/dompurify';
+ import escapeHtml from 'escape-html';
+ import dialogHelper from '../dialogHelper/dialogHelper';
+ import dom from '../../utils/dom';
+diff --git a/src/components/listview/listview.js b/src/components/listview/listview.js
+index 4e1e49e903a2493d5f786d07b82e17cf0a148206..eaf07806b9b79b12f110ed3f45a1b261df0f5ab3 100644
+--- a/src/components/listview/listview.js
++++ b/src/components/listview/listview.js
+@@ -4,7 +4,7 @@
+  * @module components/listview/listview
+  */
+ 
+-import DOMPurify from 'dompurify';
++import DOMPurify from 'scripts/dompurify';
+ import escapeHtml from 'escape-html';
+ import markdownIt from 'markdown-it';
+ 
+diff --git a/src/plugins/htmlVideoPlayer/plugin.js b/src/plugins/htmlVideoPlayer/plugin.js
+index 4a5951b47b3f6088d867681c0bd4415cd78a268c..221b7921241665902e018f3577001329708131fc 100644
+--- a/src/plugins/htmlVideoPlayer/plugin.js
++++ b/src/plugins/htmlVideoPlayer/plugin.js
+@@ -1,4 +1,4 @@
+-import DOMPurify from 'dompurify';
++import DOMPurify from 'scripts/dompurify';
+ import debounce from 'lodash-es/debounce';
+ import Screenfull from 'screenfull';
+ 
+diff --git a/webpack.common.js b/webpack.common.js
+index acf1971a1e3e7a4d0927339780a56b42a7649acc..49c8fdfb1f152452fa92371903706f783bbdb5d1 100644
+--- a/webpack.common.js
++++ b/webpack.common.js
+@@ -221,6 +221,8 @@ const config = {
+                     path.resolve(__dirname, 'node_modules/compare-versions'),
+                     path.resolve(__dirname, 'node_modules/date-fns'),
+                     path.resolve(__dirname, 'node_modules/dom7'),
++                    path.resolve(__dirname, 'node_modules/dompurify'),
++                    path.resolve(__dirname, 'node_modules/dompurify-legacy'),
+                     path.resolve(__dirname, 'node_modules/epubjs'),
+                     path.resolve(__dirname, 'node_modules/flv.js'),
+                     path.resolve(__dirname, 'node_modules/highlight-words'),

@@ -1,0 +1,59 @@
+From: Jellyfin Household Maintainer <maintainer@localhost>
+Subject: [PATCH] Scroll for volume only over the volume controls
+
+Keeps touchpad scrolling from changing the volume during playback.
+---
+ .../controllers/playback/video/index.js       | 20 +++++++++----------
+ 1 file changed, 9 insertions(+), 11 deletions(-)
+
+diff --git a/src/apps/legacy/controllers/playback/video/index.js b/src/apps/legacy/controllers/playback/video/index.js
+index add9be8143a54cbafcebd1cf6997a927f213888d..f01c6bfa1bb5daf0c445353c8c59300e7475c424 100644
+--- a/src/apps/legacy/controllers/playback/video/index.js
++++ b/src/apps/legacy/controllers/playback/video/index.js
+@@ -1,5 +1,6 @@
+ import escapeHtml from 'escape-html';
+ 
++import { bindVolumeWheel } from 'apps/legacy/features/playback/utils/volumeWheel';
+ import { PlayerEvent } from 'apps/legacy/features/playback/constants/playerEvent';
+ import { AppFeature } from 'constants/appFeature';
+ import { PluginType } from 'constants/pluginType';
+@@ -1426,15 +1427,7 @@ export default function (view) {
+         resetIdle();
+     }
+ 
+-    function onWheel(e) {
+-        if (getOpenedDialog()) return;
+-        if (e.deltaY < 0) {
+-            playbackManager.volumeUp(currentPlayer);
+-        }
+-        if (e.deltaY > 0) {
+-            playbackManager.volumeDown(currentPlayer);
+-        }
+-    }
++    let unbindVolumeWheel;
+ 
+     function onWindowMouseDown(e) {
+         clickedElement = e.target;
+@@ -1680,7 +1673,11 @@ export default function (view) {
+                 capture: true,
+                 passive: true
+             });
+-            document.addEventListener('wheel', onWheel);
++            unbindVolumeWheel?.();
++            unbindVolumeWheel=bindVolumeWheel(view.querySelector('.volumeButtons'),direction=> {
++                if (direction==='up') playbackManager.volumeUp(currentPlayer);
++                else playbackManager.volumeDown(currentPlayer);
++            },()=>!!getOpenedDialog(),view);
+             /* eslint-disable-next-line compat/compat */
+             dom.addEventListener(window, window.PointerEvent ? 'pointerdown' : 'mousedown', onWindowMouseDown, {
+                 capture: true,
+@@ -1723,7 +1720,8 @@ export default function (view) {
+             capture: true,
+             passive: true
+         });
+-        document.removeEventListener('wheel', onWheel);
++        unbindVolumeWheel?.();
++        unbindVolumeWheel=null;
+         /* eslint-disable-next-line compat/compat */
+         dom.removeEventListener(window, window.PointerEvent ? 'pointerdown' : 'mousedown', onWindowMouseDown, {
+             capture: true,

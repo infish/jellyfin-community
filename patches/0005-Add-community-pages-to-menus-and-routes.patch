@@ -1,0 +1,376 @@
+From: Jellyfin Household Maintainer <maintainer@localhost>
+Subject: [PATCH] Add community pages to menus and routes
+
+Community, Requests, My reports, Reports and Analytics pages, plus the
+online presence button in the header.
+---
+ src/apps/legacy/routes/legacyRoutes/user.ts   | 37 +++++++++++-
+ .../AppToolbar/userViews/UserViewNav.tsx      | 48 ++++++++++++++++
+ .../components/drawers/MainDrawerContent.tsx  | 57 +++++++++++++++++++
+ src/apps/modern/routes/legacyRoutes/user.ts   | 37 +++++++++++-
+ src/scripts/libraryMenu.js                    | 20 +++++++
+ 5 files changed, 197 insertions(+), 2 deletions(-)
+
+diff --git a/src/apps/legacy/routes/legacyRoutes/user.ts b/src/apps/legacy/routes/legacyRoutes/user.ts
+index 612572a865cba4dce5fcc6f6f91b63b3d21df391..7903278b76ac5624a41a464027e4fe755ad44f18 100644
+--- a/src/apps/legacy/routes/legacyRoutes/user.ts
++++ b/src/apps/legacy/routes/legacyRoutes/user.ts
+@@ -1,6 +1,7 @@
++import { householdFeaturesEnabled } from 'scripts/community/clientCompatibility';
+ import { LegacyRoute } from '../../../../components/router/LegacyRoute';
+ 
+-export const LEGACY_USER_ROUTES: LegacyRoute[] = [
++const userRoutes: LegacyRoute[] = [
+     {
+         path: 'details',
+         pageProps: {
+@@ -86,6 +87,36 @@ export const LEGACY_USER_ROUTES: LegacyRoute[] = [
+             isNowPlayingBarEnabled: false,
+             isThemeMediaSupported: true
+         }
++    }, {
++        path: 'community',
++        pageProps: {
++            controller: 'community',
++            view: 'community.html'
++        }
++    }, {
++        path: 'reports',
++        pageProps: {
++            controller: 'mediareports',
++            view: 'mediareports.html'
++        }
++    }, {
++        path: 'analytics',
++        pageProps: {
++            controller: 'analytics',
++            view: 'analytics.html'
++        }
++    }, {
++        path: 'my-reports',
++        pageProps: {
++            controller: 'myreports',
++            view: 'myreports.html'
++        }
++    }, {
++        path: 'request-media',
++        pageProps: {
++            controller: 'requestmedia',
++            view: 'requestmedia.html'
++        }
+     }, {
+         path: 'home',
+         pageProps: {
+@@ -100,3 +131,7 @@ export const LEGACY_USER_ROUTES: LegacyRoute[] = [
+         }
+     }
+ ];
++
++export const LEGACY_USER_ROUTES = userRoutes.filter(route =>
++    householdFeaturesEnabled() || !['community', 'request-media', 'reports', 'my-reports', 'analytics'].includes(route.path || '')
++);
+diff --git a/src/apps/modern/components/AppToolbar/userViews/UserViewNav.tsx b/src/apps/modern/components/AppToolbar/userViews/UserViewNav.tsx
+index 448f934a22de11d0de739eac8095642aa94b8f6f..8aeef48c85bfbb68e8cb7f6be8f0cfdac41b278e 100644
+--- a/src/apps/modern/components/AppToolbar/userViews/UserViewNav.tsx
++++ b/src/apps/modern/components/AppToolbar/userViews/UserViewNav.tsx
+@@ -3,6 +3,10 @@ import { BaseItemKind } from '@jellyfin/sdk/lib/generated-client/models/base-ite
+ import { CollectionType } from '@jellyfin/sdk/lib/generated-client/models/collection-type';
+ import ArrowDropDown from '@mui/icons-material/ArrowDropDown';
+ import Favorite from '@mui/icons-material/Favorite';
++import FlagOutlined from '@mui/icons-material/FlagOutlined';
++import Insights from '@mui/icons-material/Insights';
++import OutlinedFlag from '@mui/icons-material/OutlinedFlag';
++import Badge from '@mui/material/Badge';
+ import Button from '@mui/material/Button/Button';
+ import Icon from '@mui/material/Icon';
+ import { Theme } from '@mui/material/styles';
+@@ -20,6 +24,8 @@ import { useApi } from 'hooks/useApi';
+ import useCurrentTab from 'hooks/useCurrentTab';
+ import { useWebConfig } from 'hooks/useWebConfig';
+ import globalize from 'lib/globalize';
++import { householdFeaturesEnabled } from 'scripts/community/clientCompatibility';
++import { useReportsSummary } from 'scripts/community/useReportsSummary';
+ 
+ import UserViewsMenu from './UserViewsMenu';
+ 
+@@ -72,6 +78,7 @@ const UserViewNav = () => {
+     }, [ isExtraLargeScreen, isLargeScreen ]);
+ 
+     const { user } = useApi();
++    const reports = useReportsSummary(!!user);
+     const {
+         data: userViews,
+         isPending
+@@ -188,6 +195,47 @@ const UserViewNav = () => {
+                     />
+                 </>
+             )}
++
++            {user?.Policy?.IsAdministrator && householdFeaturesEnabled() && (
++                <Button
++                    variant='text'
++                    color={location.pathname === '/reports' ? 'primary' : 'inherit'}
++                    startIcon={<Badge color='primary' badgeContent={reports.open || 0} max={99}><FlagOutlined /></Badge>}
++                    component={Link}
++                    to='/reports'
++                    aria-current={location.pathname === '/reports' ? 'page' : undefined}
++                    aria-label={reports.open ? `Reports, ${reports.open} open` : undefined}
++                >
++                    Reports
++                </Button>
++            )}
++
++            {user?.Policy?.IsAdministrator && householdFeaturesEnabled() && (
++                <Button
++                    variant='text'
++                    color={location.pathname === '/analytics' ? 'primary' : 'inherit'}
++                    startIcon={<Insights />}
++                    component={Link}
++                    to='/analytics'
++                    aria-current={location.pathname === '/analytics' ? 'page' : undefined}
++                >
++                    Analytics
++                </Button>
++            )}
++
++            {householdFeaturesEnabled() && reports.unread > 0 && (
++                <Button
++                    variant='text'
++                    color={location.pathname === '/my-reports' ? 'primary' : 'inherit'}
++                    startIcon={<Badge color='primary' badgeContent={reports.unread} max={99}><OutlinedFlag /></Badge>}
++                    component={Link}
++                    to='/my-reports'
++                    aria-current={location.pathname === '/my-reports' ? 'page' : undefined}
++                    aria-label={`My reports, ${reports.unread} with new replies`}
++                >
++                    My reports
++                </Button>
++            )}
+         </>
+     );
+ };
+diff --git a/src/apps/modern/components/drawers/MainDrawerContent.tsx b/src/apps/modern/components/drawers/MainDrawerContent.tsx
+index 3c4f1a043c7c58fc1cf35131f01e0ba5c5a67191..da1eab41f94bb5b8a3e0c7f64f18eeb493337bdb 100644
+--- a/src/apps/modern/components/drawers/MainDrawerContent.tsx
++++ b/src/apps/modern/components/drawers/MainDrawerContent.tsx
+@@ -1,5 +1,13 @@
++import { householdFeaturesEnabled } from 'scripts/community/clientCompatibility';
++import { useReportsSummary } from 'scripts/community/useReportsSummary';
+ import Favorite from '@mui/icons-material/Favorite';
++import FlagOutlined from '@mui/icons-material/FlagOutlined';
++import Insights from '@mui/icons-material/Insights';
++import OutlinedFlag from '@mui/icons-material/OutlinedFlag';
++import Badge from '@mui/material/Badge';
+ import Home from '@mui/icons-material/Home';
++import Forum from '@mui/icons-material/Forum';
++import AddToQueue from '@mui/icons-material/AddToQueue';
+ import Divider from '@mui/material/Divider';
+ import Icon from '@mui/material/Icon';
+ import List from '@mui/material/List';
+@@ -24,6 +32,7 @@ import DrawerHeaderLink from './DrawerHeaderLink';
+ const MainDrawerContent = () => {
+     const { user } = useApi();
+     const location = useLocation();
++    const reports = useReportsSummary(!!user);
+     const { data: userViewsData } = useUserViews({ userId: user?.Id });
+     const userViews = userViewsData?.Items || [];
+     const webConfig = useWebConfig();
+@@ -53,6 +62,54 @@ const MainDrawerContent = () => {
+                         <ListItemText primary={globalize.translate('Favorites')} />
+                     </ListItemLink>
+                 </ListItem>
++                {user?.Policy?.IsAdministrator && householdFeaturesEnabled() && (
++                    <ListItem disablePadding>
++                        <ListItemLink to='/reports' selected={location.pathname === '/reports'}>
++                            <ListItemIcon>
++                                <Badge color='primary' badgeContent={reports.open || 0} max={99}><FlagOutlined /></Badge>
++                            </ListItemIcon>
++                            <ListItemText primary='Reports' />
++                        </ListItemLink>
++                    </ListItem>
++                )}
++                {user?.Policy?.IsAdministrator && householdFeaturesEnabled() && (
++                    <ListItem disablePadding>
++                        <ListItemLink to='/analytics' selected={location.pathname === '/analytics'}>
++                            <ListItemIcon>
++                                <Insights />
++                            </ListItemIcon>
++                            <ListItemText primary='Analytics' />
++                        </ListItemLink>
++                    </ListItem>
++                )}
++                {householdFeaturesEnabled() && (
++                    <ListItem disablePadding>
++                        <ListItemLink to='/my-reports' selected={location.pathname === '/my-reports'}>
++                            <ListItemIcon>
++                                <Badge color='primary' badgeContent={reports.unread} max={99}><OutlinedFlag /></Badge>
++                            </ListItemIcon>
++                            <ListItemText primary='My reports' />
++                        </ListItemLink>
++                    </ListItem>
++                )}
++                {householdFeaturesEnabled() && <>
++                <ListItem disablePadding>
++                    <ListItemLink to='/community' selected={location.pathname === '/community'}>
++                        <ListItemIcon>
++                            <Forum />
++                        </ListItemIcon>
++                        <ListItemText primary='Community' />
++                    </ListItemLink>
++                </ListItem>
++                <ListItem disablePadding>
++                    <ListItemLink to='/request-media' selected={location.pathname === '/request-media'}>
++                        <ListItemIcon>
++                            <AddToQueue />
++                        </ListItemIcon>
++                        <ListItemText primary='Requests' />
++                    </ListItemLink>
++                </ListItem>
++                </>}
+             </List>
+ 
+             {/* CUSTOM LINKS */}
+diff --git a/src/apps/modern/routes/legacyRoutes/user.ts b/src/apps/modern/routes/legacyRoutes/user.ts
+index 2dd81a4b65edde06a2dc1870ce1d5f1f0fad4273..e364a2dd3f96d87453887175cd23d124d3df3411 100644
+--- a/src/apps/modern/routes/legacyRoutes/user.ts
++++ b/src/apps/modern/routes/legacyRoutes/user.ts
+@@ -1,6 +1,7 @@
++import { householdFeaturesEnabled } from 'scripts/community/clientCompatibility';
+ import { LegacyRoute } from '../../../../components/router/LegacyRoute';
+ 
+-export const LEGACY_USER_ROUTES: LegacyRoute[] = [
++const userRoutes: LegacyRoute[] = [
+     {
+         path: 'details',
+         pageProps: {
+@@ -43,6 +44,36 @@ export const LEGACY_USER_ROUTES: LegacyRoute[] = [
+             controller: 'user/subtitles/index',
+             view: 'user/subtitles/index.html'
+         }
++    }, {
++        path: 'community',
++        pageProps: {
++            controller: 'community',
++            view: 'community.html'
++        }
++    }, {
++        path: 'reports',
++        pageProps: {
++            controller: 'mediareports',
++            view: 'mediareports.html'
++        }
++    }, {
++        path: 'analytics',
++        pageProps: {
++            controller: 'analytics',
++            view: 'analytics.html'
++        }
++    }, {
++        path: 'my-reports',
++        pageProps: {
++            controller: 'myreports',
++            view: 'myreports.html'
++        }
++    }, {
++        path: 'request-media',
++        pageProps: {
++            controller: 'requestmedia',
++            view: 'requestmedia.html'
++        }
+     }, {
+         path: 'queue',
+         pageProps: {
+@@ -54,3 +85,7 @@ export const LEGACY_USER_ROUTES: LegacyRoute[] = [
+         }
+     }
+ ];
++
++export const LEGACY_USER_ROUTES = userRoutes.filter(route =>
++    householdFeaturesEnabled() || !['community', 'request-media', 'reports', 'my-reports', 'analytics'].includes(route.path || '')
++);
+diff --git a/src/scripts/libraryMenu.js b/src/scripts/libraryMenu.js
+index 7b818d46879feef309ba20ad28e959001d0120ee..650804e30026b10b0303e9d0d69028b64771233a 100644
+--- a/src/scripts/libraryMenu.js
++++ b/src/scripts/libraryMenu.js
+@@ -1,3 +1,4 @@
++import { householdFeaturesEnabled } from './community/clientCompatibility';
+ import escapeHtml from 'escape-html';
+ import Headroom from 'headroom.js';
+ 
+@@ -25,6 +26,8 @@ import Dashboard, { pageClassOn } from '../utils/dashboard';
+ import Events from '../utils/events.ts';
+ import { getParameterByName } from '../utils/url.ts';
+ import datetime from '../scripts/datetime';
++import { initializePresence } from './community/presence';
++import { resetChat } from './community/chat';
+ 
+ import '../elements/emby-button/paper-icon-button-light';
+ 
+@@ -42,6 +45,7 @@ function renderHeader() {
+     html += '<h3 class="pageTitle" aria-hidden="true"></h3>';
+     html += '</div>';
+     html += '<div class="headerRight">';
++    html += '<button type="button" is="paper-icon-button-light" class="headerButton headerButtonRight communityPresenceButton hide" aria-label="Online presence unavailable"><span class="material-icons groups" aria-hidden="true"></span><span class="communityPresenceLabel">Online</span><span class="communityPresenceCount">?</span></button>';
+     html += '<button is="paper-icon-button-light" class="headerSyncButton syncButton headerButton headerButtonRight hide"><span class="material-icons groups" aria-hidden="true"></span></button>';
+     html += '<span class="headerSelectedPlayer"></span>';
+     html += '<button is="paper-icon-button-light" class="headerAudioPlayerButton audioPlayerButton headerButton headerButtonRight hide"><span class="material-icons music_note" aria-hidden="true"></span></button>';
+@@ -69,6 +73,8 @@ function renderHeader() {
+     headerSearchButton = skinHeader.querySelector('.headerSearchButton');
+     headerSyncButton = skinHeader.querySelector('.headerSyncButton');
+     currentTimeText = skinHeader.querySelector('.currentTimeText');
++    communityPresenceButton = skinHeader.querySelector('.communityPresenceButton');
++    initializePresence(communityPresenceButton);
+ 
+     retranslateUi();
+     lazyLoadViewMenuBarImages();
+@@ -142,8 +148,10 @@ function updateUserInHeader(user) {
+         }
+         headerUserButton.title = user.name;
+         headerUserButton.classList.remove('hide');
++        communityPresenceButton.classList.toggle('hide', !householdFeaturesEnabled());
+     } else {
+         headerUserButton.classList.add('hide');
++        communityPresenceButton.classList.add('hide');
+     }
+ 
+     if (!hasImage) {
+@@ -478,6 +486,15 @@ function updateLibraryMenu(user) {
+                                     <span class="sectionName navMenuOptionText">${escapeHtml(i.Name)}</span>
+                                   </a>`;
+             }).join('');
++            if (householdFeaturesEnabled()) {
++                if (user.Policy?.IsAdministrator) {
++                    html += '<a is="emby-linkbutton" data-itemid="reports" class="lnkMediaFolder navMenuOption" href="#/reports"><span class="material-icons navMenuOptionIcon flag" aria-hidden="true"></span><span class="navMenuOptionText">Reports</span></a>';
++                    html += '<a is="emby-linkbutton" data-itemid="analytics" class="lnkMediaFolder navMenuOption" href="#/analytics"><span class="material-icons navMenuOptionIcon insights" aria-hidden="true"></span><span class="navMenuOptionText">Analytics</span></a>';
++                }
++                html += '<a is="emby-linkbutton" data-itemid="my-reports" class="lnkMediaFolder navMenuOption" href="#/my-reports"><span class="material-icons navMenuOptionIcon outlined_flag" aria-hidden="true"></span><span class="navMenuOptionText">My reports</span></a>';
++                html += '<a is="emby-linkbutton" data-itemid="community" class="lnkMediaFolder navMenuOption" href="#/community"><span class="material-icons navMenuOptionIcon forum" aria-hidden="true"></span><span class="navMenuOptionText">Community</span></a>';
++                html += '<a is="emby-linkbutton" data-itemid="request-media" class="lnkMediaFolder navMenuOption" href="#/request-media"><span class="material-icons navMenuOptionIcon add_to_queue" aria-hidden="true"></span><span class="navMenuOptionText">Requests</span></a>';
++            }
+             libraryMenuOptions.innerHTML = html;
+             const elem = libraryMenuOptions;
+             const sidebarLinks = elem.querySelectorAll('.navMenuOption');
+@@ -698,6 +715,7 @@ let headerCastButton;
+ let headerSearchButton;
+ let headerAudioPlayerButton;
+ let headerSyncButton;
++let communityPresenceButton;
+ let currentTimeText;
+ const enableLibraryNavDrawer = layoutManager.desktop;
+ const enableLibraryNavDrawerHome = !layoutManager.tv;
+@@ -827,6 +845,7 @@ Events.on(ServerConnections, 'apiclientcreated', (e, newApiClient) => {
+ });
+ 
+ Events.on(ServerConnections, 'localusersignedin', function (e, user) {
++    resetChat();
+     const currentApiClient = ServerConnections.getApiClient(user.ServerId);
+ 
+     currentDrawerType = null;
+@@ -843,6 +862,7 @@ Events.on(ServerConnections, 'localusersignedin', function (e, user) {
+ });
+ 
+ Events.on(ServerConnections, 'localusersignedout', function () {
++    resetChat();
+     currentUser = {};
+     updateUserInHeader();
+ });
