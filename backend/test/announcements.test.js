@@ -90,3 +90,29 @@ test('only administrators publish, and input is checked', async t => {
     assert.equal((await call('PUT', `${url}/00000000-0000-0000-0000-000000000000/dismiss`, 'viewer')).status, 404);
     assert.equal((await call('PUT', `${url}/not-an-id/dismiss`, 'viewer')).status, 404);
 });
+
+const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+p0u0AAAAASUVORK5CYII=';
+
+test('announcements can carry screenshots and their own button labels', async t => {
+    const { app, call } = setup();
+    t.after(() => app.close());
+    const created = await call('POST', url, 'admin', { ...reports, buttonLabel: 'Ukaž mi to', closeLabel: 'Rozumím', images: [png, png] });
+    assert.equal(created.status, 201);
+    const shown = (await call('GET', `${url}/current`, 'viewer')).body.announcement;
+    assert.equal(shown.button.label, 'Ukaž mi to');
+    assert.equal(shown.closeLabel, 'Rozumím');
+    assert.deepEqual(shown.images, [`${url}/${shown.id}/images/0`, `${url}/${shown.id}/images/1`]);
+    const image = await app.inject({ method: 'GET', url: shown.images[1], headers: { authorization: 'Bearer viewer' } });
+    assert.equal(image.statusCode, 200);
+    assert.equal(image.headers['content-type'], 'image/png');
+    assert.equal(image.rawPayload.toString('base64'), png);
+    assert.equal((await call('GET', `${url}/${shown.id}/images/2`, 'viewer')).status, 404);
+    assert.equal((await call('GET', shown.images[0])).status, 401);
+
+    const plain = (await call('POST', url, 'admin', reports)).body.announcement;
+    assert.equal(plain.closeLabel, 'Got it');
+    assert.deepEqual(plain.images, []);
+    assert.equal((await call('POST', url, 'admin', { ...reports, images: [png, png, png, png] })).status, 400);
+    assert.equal((await call('POST', url, 'admin', { ...reports, images: ['PHN2Zz48L3N2Zz4='] })).status, 400);
+    assert.equal((await call('POST', url, 'admin', { ...reports, buttonLabel: 'x'.repeat(31) })).status, 400);
+});
