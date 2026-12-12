@@ -36,4 +36,8 @@ The TV crash reporter (below) showed `TypeError: Illegal invocation` inside DOMP
 
 ## TV crash reports
 
-Old TV browsers fail silently (for example, Play spinning forever on webOS 3.5). An inline ES5 script in `index.html` runs before the app bundle on TV user agents (webOS, Tizen, SmartTV) only. It sends uncaught errors, resource load failures and `console.error` output (at most 60 per page load, plus one "hello" entry that confirms it is active) to `POST /api/community/client-errors` with the signed-in user's token. The backend keeps the newest 200 reports in memory and logs each one; administrators read them with `GET /api/community/client-errors`. Nothing is stored on disk.
+Old TV browsers fail silently (for example, Play spinning forever on webOS 3.5). An inline ES5 script in `index.html` runs before the app bundle on TV user agents (webOS, Tizen, SmartTV) only. It sends uncaught errors, resource load failures and `console.error` output (at most 60 per page load, plus one "hello" entry that confirms it is active) to `POST /api/community/client-errors` with the signed-in user's token. The backend saves each report in its SQLite database (table `client_errors`) and logs it, so reports survive restarts and nightly updates. Administrators read the newest 200 with `GET /api/community/client-errors` (add `?limit=2000` for more).
+
+The backend's own warnings and errors are saved the same way (table `server_logs`, read with `GET /api/community/server-logs`), because the container log is lost when an update replaces the container. Both tables delete rows older than 90 days, checked at start-up and every hour, and keep at most 20,000 rows each.
+
+Limits: the reporter only sends once the TV has a stored Jellyfin sign-in, so a failure before or during the first sign-in is queued but never sent. It only runs when the TV loads the web app through the community gateway; a client that talks straight to Jellyfin Server (port 8096) never loads it.

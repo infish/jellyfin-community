@@ -59,12 +59,13 @@ To install new releases automatically, add a nightly cron job once:
 
 1. System -> Advanced Settings -> Cron Jobs -> Add.
 2. Description: `Update jellyfin-community`. Run As User: `root`.
-3. Command: `midclt call -job app.pull_images jellyfin-community '{"redeploy": true}'`
+3. Command: `midclt call -j app.pull_images jellyfin-community '{"redeploy": true}'`
 4. Schedule: daily at a quiet hour (for example 04:00). Save.
 
 This pulls the newest images and restarts the app only when they changed.
-Trade-off: a bad release reaches everyone at the next nightly pull. The
-backend restart also clears the in-memory TV crash reports.
+Trade-off: a bad release reaches everyone at the next nightly pull. TV crash
+reports and the backend's warnings and errors are saved in the database, so
+the restart keeps them (they are deleted after 90 days).
 
 Pin a version instead (no automatic updates): replace both image lines with
 the exact lines from that release's `IMAGES.txt`. Take a consistent database

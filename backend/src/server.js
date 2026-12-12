@@ -10,6 +10,7 @@ import { registerMediaReports } from './mediaReports.js';
 import { registerStats } from './stats/routes.js';
 import { registerAnnouncements } from './announcements.js';
 import { registerClientErrors } from './clientErrors.js';
+import { ServerLogs, registerServerLogs } from './serverLogs.js';
 
 const cleanText = value => typeof value === 'string' ? value.trim() : '';
 const codePoints = value => [...value].length;
@@ -17,8 +18,12 @@ const minimalSearch = item => ({ id: item.id, mediaType: item.mediaType, title: 
 
 export function buildServer(overrides = {}) {
     const config = { ...defaultConfig, ...overrides.config };
-    const app = Fastify({ logger: overrides.logger ?? { redact: ['req.headers.authorization', 'req.headers.x-api-key', 'req.headers.x-api-user'] }, bodyLimit: 32 * 1024, trustProxy: config.trustProxy });
     const store = overrides.store || new Store(config.databasePath);
+    // Warnings and errors are also saved in the database (serverLogs.js), so they survive updates.
+    const serverLogs = new ServerLogs(store);
+    const loggerOptions = overrides.logger ?? { redact: ['req.headers.authorization', 'req.headers.x-api-key', 'req.headers.x-api-user'] };
+    const logger = loggerOptions && { ...loggerOptions, hooks: { ...loggerOptions.hooks, ...serverLogs.loggerHooks() } };
+    const app = Fastify({ logger, bodyLimit: 32 * 1024, trustProxy: config.trustProxy });
     const upstreams = overrides.upstreams || new Upstreams(config, overrides.fetch);
     const rateBuckets = new Map();
 
@@ -57,7 +62,8 @@ export function buildServer(overrides = {}) {
     registerStats(app, store, upstreams, config);
     registerMediaReports(app, store, upstreams);
     registerAnnouncements(app, store);
-    registerClientErrors(app);
+    registerClientErrors(app, store);
+    registerServerLogs(app, serverLogs);
 
     app.put('/api/community/presence/heartbeat', async request => {
         requireFeature(config.presenceEnabled, 'Presence');
