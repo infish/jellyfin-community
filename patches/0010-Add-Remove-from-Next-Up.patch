@@ -1,0 +1,122 @@
+From: Jellyfin Household Maintainer <maintainer@localhost>
+Subject: [PATCH] Add Remove from Next Up
+
+Offers the command on episode cards in Next Up rows and hides the show
+through the community service until the person watches more of it.
+---
+ src/apps/legacy/controllers/list.js            |  1 +
+ .../controllers/shows/tvrecommended.html       |  2 +-
+ src/components/homesections/sections/nextUp.ts |  4 ++--
+ src/components/itemContextMenu.js              | 18 ++++++++++++++++++
+ src/strings/cs.json                            |  4 +++-
+ src/strings/en-us.json                         |  4 +++-
+ 6 files changed, 28 insertions(+), 5 deletions(-)
+
+diff --git a/src/apps/legacy/controllers/list.js b/src/apps/legacy/controllers/list.js
+index a0c992b7542de96a181b44236726cc1ca8c13163..778c3801af10451cbc2c3bee9d62a7e015657201 100644
+--- a/src/apps/legacy/controllers/list.js
++++ b/src/apps/legacy/controllers/list.js
+@@ -813,6 +813,7 @@ class ItemsView {
+             this.itemsContainer.setAttribute('data-parentid', params.parentId);
+         } else if (params.type === 'nextup') {
+             this.itemsContainer.setAttribute('data-monitor', 'videoplayback');
++            this.itemsContainer.setAttribute('data-nextup', 'true');
+         } else if (params.type === 'favoritemovies') {
+             this.itemsContainer.setAttribute('data-monitor', 'markfavorite');
+         } else if (params.type === 'Programs') {
+diff --git a/src/apps/legacy/controllers/shows/tvrecommended.html b/src/apps/legacy/controllers/shows/tvrecommended.html
+index 26bfcedf80dea95ddfd42e16ac1d3500fb6978b1..4088316e36c9296af9832575a36054e15760372c 100644
+--- a/src/apps/legacy/controllers/shows/tvrecommended.html
++++ b/src/apps/legacy/controllers/shows/tvrecommended.html
+@@ -37,7 +37,7 @@ <h2 class="sectionTitle sectionTitle-cards padded-left">${HeaderLatestEpisodes}<
+             <div class="sectionTitleContainer sectionTitleContainer-cards">
+                 <h2 class="sectionTitle sectionTitle-cards padded-left nextUpHeader">${NextUp}</h2>
+             </div>
+-            <div is="emby-itemscontainer" id="nextUpItems" class="itemsContainer vertical-wrap padded-left padded-right">
++            <div is="emby-itemscontainer" id="nextUpItems" class="itemsContainer vertical-wrap padded-left padded-right" data-nextup="true">
+             </div>
+         </div>
+         <p class="noNextUpItems" style="display: none;">${MessageNoNextUpItems}</p>
+diff --git a/src/components/homesections/sections/nextUp.ts b/src/components/homesections/sections/nextUp.ts
+index ef4c361f087b1a17ccec5cb40241c1aa53417a52..339eefdf163e8c6615a448c8618331826a407b4f 100644
+--- a/src/components/homesections/sections/nextUp.ts
++++ b/src/components/homesections/sections/nextUp.ts
+@@ -100,9 +100,9 @@ export function loadNextUp(
+ 
+     if (options.enableOverflow) {
+         html += '<div is="emby-scroller" class="padded-top-focusscale padded-bottom-focusscale" data-centerfocus="true">';
+-        html += '<div is="emby-itemscontainer" class="itemsContainer scrollSlider focuscontainer-x" data-monitor="videoplayback,markplayed">';
++        html += '<div is="emby-itemscontainer" class="itemsContainer scrollSlider focuscontainer-x" data-monitor="videoplayback,markplayed" data-nextup="true">';
+     } else {
+-        html += '<div is="emby-itemscontainer" class="itemsContainer padded-left padded-right vertical-wrap focuscontainer-x" data-monitor="videoplayback,markplayed">';
++        html += '<div is="emby-itemscontainer" class="itemsContainer padded-left padded-right vertical-wrap focuscontainer-x" data-monitor="videoplayback,markplayed" data-nextup="true">';
+     }
+ 
+     if (options.enableOverflow) {
+diff --git a/src/components/itemContextMenu.js b/src/components/itemContextMenu.js
+index 0a552154002b813e0c2e0842feb585e936bb7972..069988dbb01fecd04406eac33adcdb5137d2db8a 100644
+--- a/src/components/itemContextMenu.js
++++ b/src/components/itemContextMenu.js
+@@ -1,4 +1,5 @@
+ import { removeFromContinueWatching } from './removeFromContinueWatching';
++import { canRemoveFromNextUp, removeFromNextUp } from './removeFromNextUp';
+ import { BaseItemKind } from '@jellyfin/sdk/lib/generated-client/models/base-item-kind';
+ import { getLibraryApi } from '@jellyfin/sdk/lib/utils/api/library-api';
+ 
+@@ -58,6 +59,14 @@ export async function getCommands(options) {
+         });
+     }
+ 
++    if (user?.Id && canRemoveFromNextUp(item, options.positionTo)) {
++        commands.push({
++            name: globalize.translate('RemoveFromNextUp'),
++            id: 'removefromnextup',
++            icon: 'playlist_remove'
++        });
++    }
++
+     if (canPlay && item.MediaType !== 'Photo') {
+         if (options.play !== false) {
+             commands.push({
+@@ -412,6 +421,15 @@ function executeCommand(item, id, options) {
+                     }, reject);
+                 break;
+ 
++            case 'removefromnextup':
++                removeFromNextUp(item, apiClient.getCurrentUserId())
++                    .then(() => {
++                        toast(globalize.translate('RemovedFromNextUp'));
++                        dom.parentWithClass(options.positionTo, 'card')?.remove();
++                        getResolveFunction(resolve, id, true)();
++                    }, reject);
++                break;
++
+             case 'addtocollection':
+                 import('./collectionEditor/collectionEditor').then(({ default: CollectionEditor }) => {
+                     const collectionEditor = new CollectionEditor();
+diff --git a/src/strings/cs.json b/src/strings/cs.json
+index ba9ee2efd0f2445899be31489eb490d2cfa7f4cf..a0e3d688dd930abca2feb5f5f0deced6768336dc 100644
+--- a/src/strings/cs.json
++++ b/src/strings/cs.json
+@@ -1947,5 +1947,7 @@
+     "MessageForgotPasswordRedirect": "Byli jste přesměrováni na stránku externího poskytovatele za účelem resetování hesla.",
+     "MessageItemMetadataLocked": "Metadata této položky jsou uzamčena. Odemkněte je před použitím funkce Identifikovat.",
+     "RemoveFromContinueWatching": "Odebrat z Pokračovat ve sledování",
+-    "RemovedFromContinueWatching": "Odebráno z Pokračovat ve sledování"
++    "RemovedFromContinueWatching": "Odebráno z Pokračovat ve sledování",
++    "RemoveFromNextUp": "Odebrat z Dalších dílů",
++    "RemovedFromNextUp": "Odebráno z Dalších dílů. Vrátí se, až pustíte další díl."
+ }
+diff --git a/src/strings/en-us.json b/src/strings/en-us.json
+index 8f31f3c788b4462d7c26b86aa158ba9022d80f12..0f255b8624ec96a05883acee42b82481c9ccfda1 100755
+--- a/src/strings/en-us.json
++++ b/src/strings/en-us.json
+@@ -1947,5 +1947,7 @@
+     "AudioLanguages": "Audio languages",
+     "SubtitleLanguages": "Subtitle languages",
+     "RemoveFromContinueWatching": "Remove from Continue Watching",
+-    "RemovedFromContinueWatching": "Removed from Continue Watching"
++    "RemovedFromContinueWatching": "Removed from Continue Watching",
++    "RemoveFromNextUp": "Remove from Next Up",
++    "RemovedFromNextUp": "Removed from Next Up. It comes back when you watch the next episode."
+ }

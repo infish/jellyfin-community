@@ -24,6 +24,7 @@ in two parts:
    | 0007 Report button on item pages | `itemDetails/index.html`, `itemDetails/index.js` |
    | 0008 Remove from Continue Watching | `itemContextMenu.js`, `multiSelect.js`, `cs.json`, `en-us.json` |
    | 0009 Volume scroll over volume controls | `playback/video/index.js` |
+   | 0010 Remove from Next Up | `itemContextMenu.js`, home `nextUp.ts`, `tvrecommended.html`, `list.js`, `cs.json`, `en-us.json` |
 
 ## Changing one of our own files
 
