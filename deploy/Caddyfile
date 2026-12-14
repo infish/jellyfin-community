@@ -5,9 +5,21 @@
 
 	# Plugin discovery and embedded HTML/JS are Jellyfin endpoints, not web files.
 	@pluginConfiguration path_regexp pluginConfiguration (?i)^/web/configurationpages?$
+	@nextUp path_regexp nextUp (?i)^/Shows/NextUp$
 	route {
 		handle /api/community/* {
 			reverse_proxy community:3096
+		}
+
+		# Next Up goes through the community service, which leaves out shows a
+		# person removed from Next Up. If that service is down, Jellyfin answers.
+		handle @nextUp {
+			rewrite * /Shows/NextUp?{query}
+			reverse_proxy community:3096 {$JELLYFIN_UPSTREAM:http://jellyfin:8096} {
+				lb_policy first
+				lb_try_duration 2s
+				fail_duration 30s
+			}
 		}
 
 		handle @pluginConfiguration {

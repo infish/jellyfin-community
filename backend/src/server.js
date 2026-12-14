@@ -11,6 +11,7 @@ import { registerStats } from './stats/routes.js';
 import { registerAnnouncements } from './announcements.js';
 import { registerClientErrors } from './clientErrors.js';
 import { ServerLogs, registerServerLogs } from './serverLogs.js';
+import { registerNextUp } from './nextUp.js';
 
 const cleanText = value => typeof value === 'string' ? value.trim() : '';
 const codePoints = value => [...value].length;
@@ -64,6 +65,7 @@ export function buildServer(overrides = {}) {
     registerAnnouncements(app, store);
     registerClientErrors(app, store);
     registerServerLogs(app, serverLogs);
+    registerNextUp(app, store, upstreams, config);
 
     app.put('/api/community/presence/heartbeat', async request => {
         requireFeature(config.presenceEnabled, 'Presence');
