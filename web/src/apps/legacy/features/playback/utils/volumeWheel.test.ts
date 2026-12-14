@@ -59,3 +59,25 @@ test('bare web and native video surfaces adjust volume, but chat and other playe
     expect(adjust).toHaveBeenCalledTimes(4);
     cleanup();page.dispatchEvent(new WheelEvent('wheel',{bubbles:true,cancelable:true,deltaY:-120}));expect(adjust).toHaveBeenCalledTimes(4);
 });
+
+test('on the video page Ctrl+wheel never zooms the page, and over the video it still changes volume',()=> {
+    const {controls,adjust,unbind}=setup();unbind();
+    const page=document.createElement('div');page.id='videoOsdPage';
+    page.append(document.querySelector('.chat')!);
+    document.body.append(page);
+    const video=document.createElement('video');video.className='htmlvideoplayer';document.body.append(video);
+    const cleanup=bindVolumeWheel(controls,adjust,()=>false,page);
+    for (const target of [document.body,page.querySelector('textarea')!,page.querySelector('.messages')!]) {
+        const event=new WheelEvent('wheel',{bubbles:true,cancelable:true,deltaY:120,ctrlKey:true});target.dispatchEvent(event);
+        expect(event.defaultPrevented).toBe(true);
+    }
+    expect(adjust).not.toHaveBeenCalled();
+    const overVideo=new WheelEvent('wheel',{bubbles:true,cancelable:true,deltaY:-120,ctrlKey:true});video.dispatchEvent(overVideo);
+    expect(overVideo.defaultPrevented).toBe(true);expect(adjust).toHaveBeenCalledWith('up');expect(adjust).toHaveBeenCalledTimes(1);
+    const dialogOpen=bindVolumeWheel(controls,adjust,()=>true,page);cleanup();
+    const inDialog=new WheelEvent('wheel',{bubbles:true,cancelable:true,deltaY:120,ctrlKey:true});video.dispatchEvent(inDialog);
+    expect(inDialog.defaultPrevented).toBe(true);expect(adjust).toHaveBeenCalledTimes(1);
+    dialogOpen();
+    const afterLeaving=new WheelEvent('wheel',{bubbles:true,cancelable:true,deltaY:120,ctrlKey:true});document.body.dispatchEvent(afterLeaving);
+    expect(afterLeaving.defaultPrevented).toBe(false);
+});
