@@ -13,3 +13,7 @@ Three event regression tests pass, covering pixel/line deltas over the page and 
 After alpha.6 deployment the owner clarified that the physical mouse-wheel shortcut over the video should remain. The local follow-up allows vertical wheel input on the bare playback page, native video container, HTML video element, and volume controls. Chat, text inputs, other controls, and page scrolling stay excluded. Horizontal and zoom gestures, dialogs, and lifecycle cleanup are preserved. Both mouse and touchpad wheel events over the bare video can adjust volume; no device-identification heuristic is used.
 
 Four regression tests and typecheck pass. Native Desktop source confirms its video container uses the same class. The owner approved release v0.1.0-alpha.7 and TrueNAS deployment on 2026-10-14. Production build and release patch preparation checks pass; actual hardware verification remains pending.
+
+## Ctrl+wheel zoom during playback
+
+On 2026-12-14 the owner reported that during playback (browser and Jellyfin Desktop) the screen seemed stuck and the wheel "moved only the controls". A phone video showed the page zooming: Ctrl+wheel (or a held/stuck Ctrl key, or a touchpad pinch) scaled the player controls while the video stayed full-screen. On the video page, Ctrl+wheel is now always kept from zooming the page; over the bare video or the volume controls it changes the volume like a plain wheel. Zoom keeps working on every other page, and Ctrl +/- / Ctrl+0 keyboard zoom is untouched. A regression test covers it.
