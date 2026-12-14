@@ -7,7 +7,7 @@ const rowTexts = (root: Element) => [...root.querySelectorAll('.analyticsShareRo
 const lastReadout = (root: Element) => [...root.querySelectorAll('.analyticsReadout')].pop()?.textContent;
 const linkTo = (root: Element, href: string) => [...root.querySelectorAll('a')].find(a => a.getAttribute('href') === href);
 const overview = (extra = {}) => ({
-    totals, previousWatchMs: 0, perDay: [], viewers: [], titles: [], genres: [], actors: [], directors: [],
+    totals, previousWatchMs: 0, perDay: [], viewers: [], titles: [], genres: [], actors: { shows: [], movies: [] }, directors: { shows: [], movies: [] },
     /* eslint-disable-next-line @typescript-eslint/naming-convention */
     resolution: { '4K': 0, '1080p': 0, '720p': 0, SD: 0 }, playMethod: { DirectPlay: 0, DirectStream: 0, Transcode: 0 }, devices: [], ...extra
 });
@@ -93,6 +93,17 @@ describe('renderOverview', () => {
         const failed = renderOverview({ overview: base, insightsError: 'Server error', range: '30d' });
         expect(failed.textContent).toContain('Insights unavailable: Server error');
         expect(failed.textContent).not.toContain('Library and server insights');
+    });
+
+    test('shows top actors and directors in four lists, split into shows and movies', () => {
+        const person = (name: string) => ({ name, watchMs: 3600000, titles: 1 });
+        const el = renderOverview({ overview: overview({ totals: { ...totals, plays: 1, watchMs: 3600000 },
+            actors: { shows: [person('Amanda Tapping')], movies: [person('Keanu Reeves')] }, directors: { shows: [person('Peter DeLuise')], movies: [] } }), range: '30d' });
+        const lists = [...el.querySelectorAll('.analyticsPeople .analyticsCard')].map(card => card.textContent);
+        expect(lists).toEqual([
+            expect.stringMatching(/^Top actors in shows.*Amanda Tapping/), expect.stringMatching(/^Top actors in movies.*Keanu Reeves/),
+            expect.stringMatching(/^Top directors in shows.*Peter DeLuise/), expect.stringMatching(/^Top directors in movies.*No data yet/)
+        ]);
     });
 
     test('renders empty-state when totals.plays is 0', () => {

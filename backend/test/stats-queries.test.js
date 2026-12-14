@@ -50,11 +50,25 @@ test('overview totals, perDay, viewers, genres, people, resolution, method, devi
     assert.deepEqual(o.viewers.map(v => [v.userId, v.name, v.watchMs, v.plays, v.topGenre]), [['u1', 'Ann', 60 * MIN, 1, 'Crime'], ['u2', 'Bob', 30 * MIN, 1, 'Drama'], ['u3', 'Cy', 5 * MIN, 1, null]]);
     assert.deepEqual(o.titles.map(t => [t.itemId, t.name, t.type, t.plays, t.viewers, t.finishedPct]), [['m1', 'Heat', 'Movie', 1, 1, 0], ['sr1', 'Show', 'Series', 1, 1, 100], ['zz', 'Unknown title', null, 1, 1, 0]]);
     assert.deepEqual(o.genres, [{ genre: 'Crime', watchMs: 60 * MIN }, { genre: 'Drama', watchMs: 90 * MIN }].sort((a, b) => b.watchMs - a.watchMs));
-    assert.deepEqual(o.actors, [{ name: 'Pacino', watchMs: 60 * MIN, titles: 1 }]);
-    assert.deepEqual(o.directors, [{ name: 'Mann', watchMs: 60 * MIN, titles: 1 }]);
+    assert.deepEqual(o.actors, { shows: [], movies: [{ name: 'Pacino', watchMs: 60 * MIN, titles: 1 }] });
+    assert.deepEqual(o.directors, { shows: [], movies: [{ name: 'Mann', watchMs: 60 * MIN, titles: 1 }] });
     assert.deepEqual(o.resolution, { '4K': 30 * MIN, '1080p': 60 * MIN, '720p': 0, SD: 0 });
     assert.deepEqual(o.playMethod, { DirectPlay: 60 * MIN, DirectStream: 5 * MIN, Transcode: 30 * MIN });
     assert.deepEqual(o.devices, [{ device: 'TV', watchMs: 65 * MIN }, { device: 'Phone', watchMs: 30 * MIN }]);
+});
+
+test('top people split into shows and movies; episodes without own people borrow the series people', () => {
+    const { s, q, add } = setup();
+    s.upsertItem({ itemId: 'm1', type: 'Movie', name: 'Matrix' }, [], [{ id: 'a1', name: 'Reeves', role: 'Actor' }, { id: 'd1', name: 'Wachowski', role: 'Director' }]);
+    s.upsertItem({ itemId: 'sr1', type: 'Series', name: 'SG-1' }, [], [{ id: 'a2', name: 'Tapping', role: 'Actor' }, { id: 'a1', name: 'Reeves', role: 'Actor' }]);
+    s.upsertItem({ itemId: 'e1', type: 'Episode', name: 'A', seriesId: 'sr1', seriesName: 'SG-1' }, [], [{ id: 'a3', name: 'Shanks', role: 'Actor' }, { id: 'd2', name: 'DeLuise', role: 'Director' }]);
+    s.upsertItem({ itemId: 'e2', type: 'Episode', name: 'B', seriesId: 'sr1', seriesName: 'SG-1' }); // no own people: borrows SG-1 actors
+    add({ itemId: 'm1', watchedMs: 50 * MIN }); add({ itemId: 'e1', watchedMs: 40 * MIN }); add({ itemId: 'e2', watchedMs: 30 * MIN });
+    const o = q.overview('7d');
+    assert.deepEqual(o.actors, {
+        shows: [{ name: 'Shanks', watchMs: 40 * MIN, titles: 1 }, { name: 'Reeves', watchMs: 30 * MIN, titles: 1 }, { name: 'Tapping', watchMs: 30 * MIN, titles: 1 }],
+        movies: [{ name: 'Reeves', watchMs: 50 * MIN, titles: 1 }] });
+    assert.deepEqual(o.directors, { shows: [{ name: 'DeLuise', watchMs: 40 * MIN, titles: 1 }], movies: [{ name: 'Wachowski', watchMs: 50 * MIN, titles: 1 }] });
 });
 
 test('series titles roll up episodes', () => {

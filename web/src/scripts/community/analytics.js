@@ -452,9 +452,14 @@ export function renderOverview({ overview, insights, insightsError, range = '30d
     const deviceTotal = overview.devices.reduce((sum, device) => sum + device.watchMs, 0);
     const legend = parts => shareList(parts.filter(part => part.value).map(part => ({ label: part.label, value: `${part.pct}%`, className: part.className })));
     const devices = overview.devices.slice(0, 4).map(device => ({ label: device.device, value: `${deviceTotal ? Math.round(100 * device.watchMs / deviceTotal) : 0}%` }));
+    root.append(el('div', 'analyticsGrid analyticsGridInsights analyticsPeople', [
+        card('', peopleList('Top actors in shows', overview.actors.shows.slice(0, 5))),
+        card('', peopleList('Top actors in movies', overview.actors.movies.slice(0, 5))),
+        card('', peopleList('Top directors in shows', overview.directors.shows.slice(0, 5))),
+        card('', peopleList('Top directors in movies', overview.directors.movies.slice(0, 5)))
+    ]));
     root.append(el('div', 'analyticsGrid analyticsGridThree', [
         card('', [heading('By genre'), genreRows.length ? barList(genreRows) : note('No data yet')]),
-        card('', [...peopleList('Top actors', overview.actors.slice(0, 5)), ...peopleList('Top directors', overview.directors.slice(0, 5))]),
         card('', [
             heading('Format and playback'),
             el('div', 'analyticsFormat', [muted('Resolution watched'), stackedBar(resolution), legend(resolution)]),
