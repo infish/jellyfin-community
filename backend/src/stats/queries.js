@@ -76,7 +76,8 @@ export class StatsQueries {
 
     peopleByRole(rows) {
         const m = { Actor: new Map(), Director: new Map() };
-        for (const p of this.forItems('SELECT item_id, name, role FROM stat_item_people', rows.map(r => r.itemId), " AND role IN ('Actor', 'Director')")) {
+        // Episodes and their series: an episode without its own people of a role borrows the series' (see people()).
+        for (const p of this.forItems('SELECT item_id, name, role FROM stat_item_people', rows.flatMap(r => r.episode && r.key !== r.itemId ? [r.itemId, r.key] : [r.itemId]), " AND role IN ('Actor', 'Director')")) {
             const g = m[p.role]; if (!g.has(p.item_id)) g.set(p.item_id, []); g.get(p.item_id).push(p);
         }
         return m;
@@ -84,7 +85,7 @@ export class StatsQueries {
 
     people(people, rows, n) {
         const ms = new Map(), titles = new Map();
-        for (const r of rows) for (const p of new Set((people.get(r.itemId) ?? []).map(x => x.name).filter(Boolean))) {
+        for (const r of rows) for (const p of new Set((people.get(r.itemId) ?? (r.episode ? people.get(r.key) : null) ?? []).map(x => x.name).filter(Boolean))) {
             add(ms, p, r.watchMs); (titles.get(p) ?? titles.set(p, new Set()).get(p)).add(r.key);
         }
         return rank(ms, n).map(([name, watchMs]) => ({ name, watchMs, titles: titles.get(name).size }));
@@ -92,6 +93,9 @@ export class StatsQueries {
 
     overview(range) {
         const { now, start } = this.window(range), rows = this.plays(start), byRole = this.peopleByRole(rows);
+        // Top people separately for shows (episode plays) and movies (everything else), as the per-day chart splits them.
+        const shows = rows.filter(r => r.episode), movies = rows.filter(r => !r.episode);
+        const split = byPerson => ({ shows: this.people(byPerson, shows, 10), movies: this.people(byPerson, movies, 10) });
         const days = new Map();
         // Zero-fill one entry per local calendar day from the range start (first counted play for 'all') through today.
         const first = range === 'all' ? rows[0]?.startedAt : start;
@@ -113,7 +117,7 @@ export class StatsQueries {
             viewers: viewers.sort((a, b) => b.watchMs - a.watchMs || a.name?.localeCompare(b.name)),
             titles: titles.sort((a, b) => b.watchMs - a.watchMs || a.name.localeCompare(b.name)).slice(0, 20),
             genres: rank(this.genreMs(rows)).map(([genre, watchMs]) => ({ genre, watchMs })),
-            actors: this.people(byRole.Actor, rows, 10), directors: this.people(byRole.Director, rows, 10), resolution, playMethod,
+            actors: split(byRole.Actor), directors: split(byRole.Director), resolution, playMethod,
             devices: rank(devices).map(([device, watchMs]) => ({ device, watchMs })),
             activity: heatmapOf(rows),
         };
