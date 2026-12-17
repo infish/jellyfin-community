@@ -1,0 +1,116 @@
+From: Jellyfin Household Maintainer <maintainer@localhost>
+Subject: [PATCH] Show recent searches on the search page
+
+Lists the person's last 5 searches above Jellyfin's suggestions and
+remembers a search, through the community service, when one of its
+results is opened.
+---
+ src/apps/legacy/routes/search.tsx | 31 ++++++++++++++++++++++---------
+ src/strings/cs.json               |  2 ++
+ src/strings/en-us.json            |  2 ++
+ 3 files changed, 26 insertions(+), 9 deletions(-)
+
+diff --git a/src/apps/legacy/routes/search.tsx b/src/apps/legacy/routes/search.tsx
+index ab3e012ba17e1e59cbad5ce55e37132dedb85306..871f964a77d615cf6196199f7b4a6e15fa422c70 100644
+--- a/src/apps/legacy/routes/search.tsx
++++ b/src/apps/legacy/routes/search.tsx
+@@ -1,14 +1,17 @@
+ import type { CollectionType } from '@jellyfin/sdk/lib/generated-client/models/collection-type';
+-import React, { type FC } from 'react';
++import React, { type FC, useCallback } from 'react';
+ import { useSearchParams } from 'react-router-dom';
+ import { useDebounceValue } from 'usehooks-ts';
+ 
++import RecentSearches from 'apps/legacy/features/search/components/RecentSearches';
+ import SearchFields from 'apps/legacy/features/search/components/SearchFields';
+ import SearchResults from 'apps/legacy/features/search/components/SearchResults';
+ import SearchSuggestions from 'apps/legacy/features/search/components/SearchSuggestions';
+ import Page from 'components/Page';
++import { useApi } from 'hooks/useApi';
+ import useSearchParam from 'hooks/useSearchParam';
+ import globalize from 'lib/globalize';
++import { isResultClick, recordSearch } from 'scripts/community/searchHistory';
+ 
+ const COLLECTION_TYPE_PARAM = 'collectionType';
+ const PARENT_ID_PARAM = 'parentId';
+@@ -20,6 +23,11 @@ const Search: FC = () => {
+     const collectionTypeQuery = (searchParams.get(COLLECTION_TYPE_PARAM) || undefined) as CollectionType | undefined;
+     const [ query, setQuery ] = useSearchParam(QUERY_PARAM);
+     const [debouncedQuery] = useDebounceValue(query, 500);
++    const { user } = useApi();
++    // A search is remembered when something from its results is opened.
++    const onResultsClick = useCallback((e: React.MouseEvent) => {
++        if (debouncedQuery && isResultClick(e.target)) void recordSearch(debouncedQuery, user?.Id);
++    }, [debouncedQuery, user?.Id]);
+ 
+     return (
+         <Page
+@@ -29,15 +37,20 @@ const Search: FC = () => {
+         >
+             <SearchFields query={query} onSearch={setQuery} />
+             {!debouncedQuery ? (
+-                <SearchSuggestions
+-                    parentId={parentIdQuery}
+-                />
++                <>
++                    <RecentSearches onSelect={setQuery} />
++                    <SearchSuggestions
++                        parentId={parentIdQuery}
++                    />
++                </>
+             ) : (
+-                <SearchResults
+-                    parentId={parentIdQuery}
+-                    collectionType={collectionTypeQuery}
+-                    query={debouncedQuery}
+-                />
++                <div onClickCapture={onResultsClick}>
++                    <SearchResults
++                        parentId={parentIdQuery}
++                        collectionType={collectionTypeQuery}
++                        query={debouncedQuery}
++                    />
++                </div>
+             )}
+         </Page>
+     );
+diff --git a/src/strings/cs.json b/src/strings/cs.json
+index a0e3d688dd930abca2feb5f5f0deced6768336dc..22710416fe73b001f5ac7f6ccc0f4438061ffd4d 100644
+--- a/src/strings/cs.json
++++ b/src/strings/cs.json
+@@ -76,6 +76,7 @@
+     "ChannelNameOnly": "Kanál {0} jen",
+     "ChannelNumber": "Číslo kanálu",
+     "CinemaModeConfigurationHelp": "Tento režim přibližuje domácí sledování filmů zážitku v kině díky možnosti přehrát upoutávky k filmům a vlastní úvodní video před hlavním pořadem.",
++    "ClearRecentSearches": "Smazat nedávná hledání",
+     "Collections": "Kolekce",
+     "CommunityRating": "Hodnocení komunity",
+     "Composer": "Skladatel",
+@@ -715,6 +716,7 @@
+     "ProductionLocations": "Místo výroby",
+     "Programs": "Programy",
+     "Quality": "Kvalita",
++    "RecentSearches": "Nedávná hledání",
+     "RecentlyWatched": "Nedávno shlédnuté",
+     "RecommendationBecauseYouLike": "Protože se vám líbí {0}",
+     "RecommendationBecauseYouWatched": "Protože jste sledovali {0}",
+diff --git a/src/strings/en-us.json b/src/strings/en-us.json
+index 0f255b8624ec96a05883acee42b82481c9ccfda1..b9beaa0a20535604ac4283309ee01a1f9100d205 100755
+--- a/src/strings/en-us.json
++++ b/src/strings/en-us.json
+@@ -175,6 +175,7 @@
+     "CinemaModeConfigurationHelp": "Cinema mode brings the theater experience straight to your living room with the ability to play trailers and custom intros before the main feature.",
+     "SelectAudioNormalizationHelp": "Track gain - adjusts the volume of each track so they playback with the same loudness. Album gain - adjusts the volume of all the tracks in an album only, keeping the album's dynamic range. Switching between \"Off\" and other options requires restarting the current playback.",
+     "ClearQueue": "Clear queue",
++    "ClearRecentSearches": "Clear recent searches",
+     "ClientSettings": "Client Settings",
+     "Collections": "Collections",
+     "Colorist": "Colorist",
+@@ -1498,6 +1499,7 @@
+     "Rate": "Rate",
+     "ReadInputAtNativeFramerate": "Read input at native frame rate",
+     "ReadInputAtNativeFramerateHelp": "Enabling this option may resolve some issues, e.g. live streams stopping prematurely.",
++    "RecentSearches": "Recent searches",
+     "RecentlyWatched": "Recently watched",
+     "RecommendationBecauseYouLike": "Because you like {0}",
+     "RecommendationBecauseYouWatched": "Because you watched {0}",
