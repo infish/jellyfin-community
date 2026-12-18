@@ -135,6 +135,43 @@ function formatDuration(ms) {
     return (Number(ms) || 0) < HOUR ? formatHours(ms) : `${hoursValue(ms)} h`;
 }
 
+export function formatClock(minute) {
+    const h = Math.floor(minute / 60) % 24, m = minute % 60;
+    return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
+}
+
+const dash = '–';
+const pctOrDash = value => (value == null ? dash : `${value}%`);
+const daysText = value => (value == null ? dash : `${value} ${value === 1 ? 'day' : 'days'}`);
+
+/** "Averages" card. The overview passes everyone's numbers (with per person and added-to-watched); a viewer page passes one person's. */
+function averagesCard(a, everyone) {
+    const done = a.completionPct || {};
+    const added = a.addedToWatchedDays;
+    let addedTile = null;
+    if (everyone && added) {
+        const count = added.movieCount + added.episodeCount;
+        const value = count ? daysText(round1((((added.movies ?? 0) * added.movieCount) + ((added.episodes ?? 0) * added.episodeCount)) / count)) : dash;
+        addedTile = stat('Added to first watched', value, count ? `movies ${daysText(added.movies)} · episodes ${daysText(added.episodes)}` : 'only items added since stats started');
+    }
+    return card('', [
+        el('div', 'analyticsCardHead', [heading('Averages'), muted(everyone ? 'everyone, in this date range' : 'in this date range')]),
+        el('div', 'analyticsGrid analyticsGridStats', [
+            stat('Watch time per day', formatDuration(a.perDayMs), everyone && a.perViewerMs != null ? `${formatDuration(a.perViewerMs)} per person in total` : 'counting every day in the range'),
+            stat('Per day with watching', a.perActiveDayMs == null ? dash : formatDuration(a.perActiveDayMs), `${a.activeDays} ${a.activeDays === 1 ? 'day' : 'days'} with watching`),
+            stat('Sitting length', a.sittingMs == null ? dash : formatDuration(a.sittingMs), `${a.sittings} ${a.sittings === 1 ? 'sitting' : 'sittings'} (30 min break ends one)`),
+            stat('Episodes per sitting', a.episodesPerSitting == null ? dash : String(a.episodesPerSitting), 'when watching shows'),
+            stat('How far people get', `${pctOrDash(done.movies)} / ${pctOrDash(done.episodes)}`, 'movies / episodes, average'),
+            stat('Usual start time', a.typicalStartMinute == null ? dash : formatClock(a.typicalStartMinute), 'around when a sitting begins'),
+            addedTile
+        ])
+    ]);
+}
+
+function round1(value) {
+    return Math.round(value * 10) / 10;
+}
+
 function parseDay(day) {
     const [year, month, date] = String(day).split('-').map(Number);
     return new Date(year, month - 1, date);
@@ -403,6 +440,7 @@ export function renderOverview({ overview, insights, insightsError, range = '30d
         stat('Active viewers', String(totals.activeViewers), 'watched at least once'),
         stat('Titles watched', String(totals.titles), `${totals.movies} movies · ${totals.episodes} episodes`)
     ]));
+    if (overview.averages) root.append(averagesCard(overview.averages, true));
 
     const viewerRows = overview.viewers.slice(0, 10).map(viewer => [
         link(viewer.name || 'Unknown', analyticsHref({ viewer: viewer.userId, range }), 'analyticsLink'), hoursValue(viewer.watchMs), viewer.topGenre || '–'
@@ -547,6 +585,7 @@ export function renderViewer({ data, range = '30d', viewerId }) {
         stat('Watch time', formatHours(data.watchMs), `${data.sharePct}% of all watching`), stat('Plays', String(data.plays)),
         stat('Movies / episodes', `${data.movies} / ${data.episodes}`), stat('Favourite genre', data.topGenre || '–')
     ]));
+    if (data.averages && data.plays) root.append(averagesCard(data.averages, false));
     const grid = heatGrid(data.heatmap);
     const devices = shareList(data.devices.map(device => ({ label: device.device, value: `${device.pct}%` })));
     const rows = data.titles.map(item => [link(item.name, analyticsHref({ title: item.itemId, range }), 'analyticsLink'), hoursValue(item.watchMs), item.genre || '–']);

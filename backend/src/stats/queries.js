@@ -23,6 +23,29 @@ const heatmapOf = rows => {
     return { watchMs, viewers: people.map(row => row.map(set => set.size)) };
 };
 
+const SITTING_GAP_MS = 30 * 60000;
+const mean = xs => xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null;
+const round1 = x => x == null ? null : Math.round(10 * x) / 10;
+// Plays one person watched back to back (next one starting within 30 minutes of the last one ending) form one sitting.
+const sittingsOf = rows => [...group(rows, r => r.userId).values()].flatMap(rs => {
+    const out = [];
+    for (const r of rs) {
+        const last = out.at(-1);
+        if (last && r.startedAt - last.endAt <= SITTING_GAP_MS) { last.plays.push(r); last.endAt = Math.max(last.endAt, r.endAt); }
+        else out.push({ startedAt: r.startedAt, endAt: r.endAt, plays: [r] });
+    }
+    return out;
+});
+// Average clock time (minutes after midnight, nearest 15) of the given timestamps, on a 24-hour circle so 23:00 and 01:00 average to midnight.
+const typicalMinute = times => {
+    if (!times.length) return null;
+    let x = 0, y = 0;
+    for (const t of times) { const d = new Date(t), a = (d.getHours() * 60 + d.getMinutes()) / 1440 * 2 * Math.PI; x += Math.cos(a); y += Math.sin(a); }
+    const m = (Math.atan2(y, x) / (2 * Math.PI) * 1440 + 1440) % 1440;
+    return Math.round(m / 15) * 15 % 1440;
+};
+const completionPct = rows => { const rs = rows.filter(r => r.runtimeMs > 0); return rs.length ? Math.round(100 * mean(rs.map(r => r.progress))) : null; };
+
 export class StatsQueries {
     constructor(db, now = Date.now) { this.db = db; this.now = now; }
 
@@ -45,7 +68,7 @@ export class StatsQueries {
             const episode = r.type === 'Episode', rt = r.runtime_ms || 0;
             return { id: r.id, userId: r.user_id, userName: r.user_name, itemId: r.item_id, key: episode && r.series_id ? r.series_id : r.item_id,
                 title: episode ? (r.series_name ?? r.iname ?? 'Unknown title') : (r.iname ?? 'Unknown title'), type: r.type ? (episode ? 'Series' : r.type) : null,
-                episode, startedAt: r.started_at, endAt: r.ended_at ?? r.last_seen_at, watchMs: r.watched_ms, progress: rt ? Math.min(1, r.max_position_ms / rt) : 0,
+                episode, startedAt: r.started_at, endAt: r.ended_at ?? r.last_seen_at, watchMs: r.watched_ms, runtimeMs: rt, progress: rt ? Math.min(1, r.max_position_ms / rt) : 0,
                 finished: rt > 0 && r.max_position_ms >= 0.9 * rt, method: r.play_method, reasons: JSON.parse(r.transcode_reasons || '[]'),
                 height: r.video_height ?? r.iheight ?? null, audio: r.audio_language, subtitle: r.subtitle_language, device: r.device, year: r.year,
                 genres: genresOf(r) };
@@ -91,6 +114,36 @@ export class StatsQueries {
         return rank(ms, n).map(([name, watchMs]) => ({ name, watchMs, titles: titles.get(name).size }));
     }
 
+    // Days covered by the range: its length so far, or since the first given play for 'all' (at least one day).
+    rangeDays(range, rows) {
+        const { now, start } = this.window(range), from = range === 'all' ? rows[0]?.startedAt ?? now : start;
+        return Math.max(1, (now - from) / DAY);
+    }
+
+    averages(range, rows) {
+        const total = sum(rows), viewers = distinct(rows, r => r.userId), activeDays = distinct(rows, r => dayKey(r.startedAt)), sittings = sittingsOf(rows);
+        const showSittings = sittings.map(x => x.plays.filter(r => r.episode).length).filter(Boolean);
+        return {
+            perDayMs: Math.round(total / this.rangeDays(range, rows)), perViewerMs: viewers ? Math.round(total / viewers) : null,
+            perActiveDayMs: activeDays ? Math.round(total / activeDays) : null, activeDays,
+            sittingMs: sittings.length ? Math.round(mean(sittings.map(x => sum(x.plays)))) : null, sittings: sittings.length,
+            episodesPerSitting: round1(mean(showSittings)),
+            completionPct: { movies: completionPct(rows.filter(r => !r.episode)), episodes: completionPct(rows.filter(r => r.episode)) },
+            typicalStartMinute: typicalMinute(sittings.map(x => x.startedAt)),
+        };
+    }
+
+    // Days from an item being added to the library to its first counted play (first play in the range), for items added after stats began.
+    addedToWatched(range) {
+        const { start } = this.window(range);
+        const rows = this.db.prepare(`SELECT i.type, i.date_added AS added, MIN(p.started_at) AS first FROM stat_items i JOIN stat_plays p ON p.item_id = i.item_id
+            WHERE p.watched_ms >= ? AND i.date_added IS NOT NULL AND i.date_added >= (SELECT MIN(started_at) FROM stat_plays)
+            GROUP BY i.item_id HAVING first >= ?`).all(MIN_WATCH_MS, start);
+        const days = rs => rs.length ? round1(mean(rs.map(r => Math.max(0, r.first - r.added) / DAY))) : null;
+        const eps = rows.filter(r => r.type === 'Episode'), movies = rows.filter(r => r.type !== 'Episode');
+        return { movies: days(movies), movieCount: movies.length, episodes: days(eps), episodeCount: eps.length };
+    }
+
     overview(range) {
         const { now, start } = this.window(range), rows = this.plays(start), byRole = this.peopleByRole(rows);
         // Top people separately for shows (episode plays) and movies (everything else), as the per-day chart splits them.
@@ -120,6 +173,7 @@ export class StatsQueries {
             actors: split(byRole.Actor), directors: split(byRole.Director), resolution, playMethod,
             devices: rank(devices).map(([device, watchMs]) => ({ device, watchMs })),
             activity: heatmapOf(rows),
+            averages: { ...this.averages(range, rows), addedToWatchedDays: this.addedToWatched(range) },
         };
     }
 
@@ -186,6 +240,6 @@ export class StatsQueries {
         const titles = [...group(rows, r => r.key)].map(([itemId, rs]) => ({ itemId, name: rs.at(-1).title, watchMs: sum(rs), genre: this.topGenre(rs) }))
             .sort((a, b) => b.watchMs - a.watchMs || a.name.localeCompare(b.name)).slice(0, 10);
         return { name, watchMs: sum(rows), sharePct: pct(sum(rows), total), plays: rows.length, movies: rows.filter(r => !r.episode).length, episodes: rows.filter(r => r.episode).length,
-            topGenre: this.topGenre(rows), heatmap, titles, devices: rank(devices).map(([device, ms]) => ({ device, pct: pct(ms, sum(rows)) })) };
+            topGenre: this.topGenre(rows), heatmap, titles, averages: this.averages(range, rows), devices: rank(devices).map(([device, ms]) => ({ device, pct: pct(ms, sum(rows)) })) };
     }
 }
