@@ -16,6 +16,21 @@ are ignored.
 - Days are bucketed in the container's `TZ`.
 - The "When people watch" heat map spreads each play's watch time over the
   3-hour slots it covered, assuming one sitting from when it started.
+- The "Averages" card (overview, and per viewer) follows the date range:
+  - Watch time per day divides by every day in the range (for "All time",
+    days since the first play); "per day with watching" only by days that
+    had a play. "Per person" divides by active viewers.
+  - A sitting is one person's plays back to back: the next play starts
+    within 30 minutes of the previous one ending. Sitting length is the
+    watch time in it; episodes per sitting counts only sittings with episodes.
+  - "How far people get" is the average furthest point reached, as a share of
+    runtime (plays without a known runtime are left out). Skipping ahead counts.
+  - Usual start time is the average start of sittings on a 24-hour circle
+    (23:00 and 01:00 give midnight), rounded to 15 minutes.
+  - Added to first watched (overview only) counts items added to the library
+    after stats began whose first counted play falls in the range.
+  - Longest daily streak is the most calendar days in a row with a play
+    (overview: anyone, plus the best single person).
 
 ## Setup
 

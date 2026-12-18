@@ -267,3 +267,61 @@ test('overview activity heat map spreads watch time over the slots a play covere
     assert.equal(watchMs[0][7], 60 * MIN); assert.equal(watchMs[1][0], 60 * MIN);
     assert.equal(watchMs.flat().reduce((a, b) => a + b, 0), 240 * MIN);
 });
+
+test('averages: per day, per viewer, per active day, sittings, episodes per sitting, completion, typical start', () => {
+    const { s, q, add } = setup();
+    s.upsertItem({ itemId: 'm1', type: 'Movie', name: 'Heat' });
+    s.upsertItem({ itemId: 'e1', type: 'Episode', name: 'A', seriesId: 'sr1', seriesName: 'Show' });
+    s.upsertItem({ itemId: 'e2', type: 'Episode', name: 'B', seriesId: 'sr1', seriesName: 'Show' });
+    // Ann, 2 days ago: two episodes back to back (one sitting), starting 22:00 and 22:50.
+    add({ itemId: 'e1', startedAt: at(2, 22), lastSeenAt: at(2, 22) + 45 * MIN, watchedMs: 45 * MIN, maxPositionMs: 50 * MIN, runtimeMs: 50 * MIN });
+    add({ itemId: 'e2', startedAt: at(2, 22) + 50 * MIN, lastSeenAt: at(2, 23) + 30 * MIN, watchedMs: 15 * MIN, maxPositionMs: 25 * MIN, runtimeMs: 50 * MIN });
+    // Ann, 1 day ago at 02:00: a movie, a sitting of its own. Bob, same day 00:00: one episode.
+    add({ itemId: 'm1', startedAt: at(1, 2), lastSeenAt: at(1, 3), watchedMs: 60 * MIN, maxPositionMs: 75 * MIN, runtimeMs: 100 * MIN });
+    add({ itemId: 'e1', userId: 'u2', userName: 'Bob', startedAt: at(1, 0), lastSeenAt: at(1, 0) + 30 * MIN, watchedMs: 30 * MIN, maxPositionMs: 0, runtimeMs: 0 });
+    const a = q.overview('7d').averages;
+    assert.equal(a.perDayMs, Math.round(150 * MIN / 7));
+    assert.equal(a.perViewerMs, 75 * MIN);
+    assert.equal(a.activeDays, 2); assert.equal(a.perActiveDayMs, 75 * MIN);
+    assert.equal(a.sittings, 3); assert.equal(a.sittingMs, 50 * MIN);
+    assert.equal(a.episodesPerSitting, 1.5);
+    assert.deepEqual(a.completionPct, { movies: 75, episodes: 75 }); // the play with no runtime is left out
+    assert.equal(a.typicalStartMinute, 0); // 22:00, 00:00 and 02:00 average to midnight
+    const v = q.viewer('u1', '7d').averages;
+    assert.equal(v.sittings, 2); assert.equal(v.sittingMs, 60 * MIN); assert.equal(v.episodesPerSitting, 2); assert.equal(v.typicalStartMinute, 0);
+});
+
+test('averages are empty without plays, and "all" counts days from the first play', () => {
+    const { q, add } = setup();
+    const a = q.overview('30d').averages;
+    assert.deepEqual([a.perDayMs, a.perViewerMs, a.perActiveDayMs, a.sittingMs, a.episodesPerSitting, a.typicalStartMinute], [0, null, null, null, null, null]);
+    assert.deepEqual(a.completionPct, { movies: null, episodes: null });
+    add({ startedAt: at(2), lastSeenAt: at(2), watchedMs: 40 * MIN });
+    assert.equal(q.overview('all').averages.perDayMs, 20 * MIN);
+});
+
+test('days from added to first watched only count items added after stats began', () => {
+    const { s, q, add } = setup();
+    add({ itemId: 'old', startedAt: at(10), lastSeenAt: at(10) }); // stats began 10 days ago
+    s.upsertItem({ itemId: 'old', type: 'Movie', name: 'Old', dateAdded: at(300) });
+    s.upsertItem({ itemId: 'm1', type: 'Movie', name: 'New', dateAdded: at(5) });
+    s.upsertItem({ itemId: 'e1', type: 'Episode', name: 'A', seriesId: 'sr1', dateAdded: at(4) });
+    s.upsertItem({ itemId: 'e2', type: 'Episode', name: 'B', seriesId: 'sr1', dateAdded: at(3) });
+    add({ itemId: 'm1', startedAt: at(2), lastSeenAt: at(2) }); add({ itemId: 'm1', startedAt: at(1), lastSeenAt: at(1) }); // first watch counts
+    add({ itemId: 'e1', startedAt: at(3), lastSeenAt: at(3) }); add({ itemId: 'e2', startedAt: at(1), lastSeenAt: at(1) });
+    assert.deepEqual(q.overview('7d').averages.addedToWatchedDays, { movies: 3, movieCount: 1, episodes: 1.5, episodeCount: 2 });
+    assert.deepEqual(q.overview('all').averages.addedToWatchedDays.movieCount, 1);
+});
+
+test('longest daily streak, for everyone and the best single person', () => {
+    const { q, add } = setup();
+    const dk = n => new Date(at(n)).toLocaleDateString('sv');
+    for (const d of [6, 5, 4]) add({ startedAt: at(d), lastSeenAt: at(d) }); // Ann: 3 days in a row
+    for (const d of [3, 1, 0]) add({ userId: 'u2', userName: 'Bob', startedAt: at(d), lastSeenAt: at(d) }); // Bob: 2 in a row
+    const a = q.overview('7d').averages;
+    assert.deepEqual(a.streak, { days: 4, from: dk(6), to: dk(3) });
+    assert.deepEqual(a.personStreak, { name: 'Ann', days: 3, from: dk(6), to: dk(4) });
+    const v = q.viewer('u2', '7d').averages;
+    assert.deepEqual(v.streak, { days: 2, from: dk(1), to: dk(0) }); assert.equal(v.personStreak, null);
+    assert.equal(setup().q.overview('7d').averages.streak, null);
+});
