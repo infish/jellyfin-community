@@ -227,6 +227,18 @@ function addedTimeline(days) {
     ]);
 }
 
+/** Longest run of days in a row: one block per day (up to 14), the dates, and the best single person on the overview. */
+function streakTile(streak, person) {
+    if (!streak) return averageTile('Longest daily streak', null, dash, 'days in a row with watching', 'analyticsAverageStreak');
+    const blocks = Array.from({ length: Math.min(streak.days, 14) }, () => el('span', 'analyticsPip analyticsStreakDay'));
+    if (streak.days > 14) blocks.push(el('span', 'analyticsSmall analyticsMuted', `+${streak.days - 14}`));
+    const strip = el('div', 'analyticsPips', blocks);
+    strip.title = `${streak.days} days in a row with watching`;
+    const dates = streak.days > 1 ? `${shortDate(streak.from)} – ${shortDate(streak.to)}` : shortDate(streak.from);
+    const best = person ? ` · best person: ${person.name || 'Unknown'}, ${daysText(person.days)}` : '';
+    return averageTile('Longest daily streak', strip, daysText(streak.days), `${dates}${best}`, 'analyticsAverageStreak');
+}
+
 /** "Averages" card. The overview passes everyone's numbers (with per person and added-to-watched); a viewer page passes one person's. */
 function averagesCard(a, everyone) {
     const done = a.completionPct || {};
@@ -242,15 +254,17 @@ function averagesCard(a, everyone) {
             [a.episodesPerSitting ? `${a.episodesPerSitting} episodes when watching shows` : null, `${a.sittings} ${a.sittings === 1 ? 'sitting' : 'sittings'}`].filter(Boolean).join(' · '))
     ];
     const added = a.addedToWatchedDays;
+    const bottom = [streakTile(a.streak, everyone ? a.personStreak : null)];
     if (everyone && added) {
         const count = added.movieCount + added.episodeCount;
         const days = count ? round1((((added.movies ?? 0) * added.movieCount) + ((added.episodes ?? 0) * added.episodeCount)) / count) : null;
-        tiles.push(averageTile('Added to first watched', count ? addedTimeline(days) : null, count ? null : dash,
+        bottom.push(averageTile('Added to first watched', count ? addedTimeline(days) : null, count ? null : dash,
             count ? `movies ${daysText(added.movies)} · episodes ${daysText(added.episodes)}` : 'only items added since stats started', 'analyticsAverageWide'));
     }
     return card('', [
         el('div', 'analyticsCardHead', [heading('Averages'), muted(everyone ? 'everyone, in this date range' : 'in this date range')]),
-        el('div', 'analyticsGrid analyticsGridAverages', tiles)
+        el('div', 'analyticsGrid analyticsGridAverages', tiles),
+        el('div', 'analyticsAveragesBottom', bottom)
     ]);
 }
 

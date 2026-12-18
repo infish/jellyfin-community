@@ -188,7 +188,8 @@ test('renderViewer and renderTitle render their sections', () => {
 describe('averages', () => {
     const averages = { perDayMs: 30 * 60000, perViewerMs: 5 * 3600000, perActiveDayMs: 2 * 3600000, activeDays: 4, sittingMs: 90 * 60000, sittings: 6,
         episodesPerSitting: 2.4, completionPct: { movies: 78, episodes: null }, typicalStartMinute: 20 * 60 + 30,
-        addedToWatchedDays: { movies: 3, movieCount: 1, episodes: 1, episodeCount: 3 } };
+        addedToWatchedDays: { movies: 3, movieCount: 1, episodes: 1, episodeCount: 3 },
+        streak: { days: 4, from: '2026-12-12', to: '2026-12-15' }, personStreak: { name: 'Ann', days: 3, from: '2026-12-12', to: '2026-12-14' } };
 
     test('formatClock shows a 12-hour time', () => {
         expect(formatClock(20 * 60 + 30)).toBe('8:30 PM');
@@ -199,21 +200,23 @@ describe('averages', () => {
     test('the overview shows an Averages card with every average', () => {
         const root = renderOverview({ overview: overview({ totals: { ...totals, plays: 1, watchMs: 3600000 }, averages }), range: '30d' });
         const tiles = [...root.querySelectorAll('.analyticsAverage')].map(node => node.textContent);
-        expect(tiles).toHaveLength(5);
+        expect(tiles).toHaveLength(6);
         expect(tiles[0]).toContain('Every day30 min'); expect(tiles[0]).toContain('Days with watching2 h'); expect(tiles[0]).toContain('5 h per person');
         expect(tiles[1]).toContain('78%'); expect(tiles[1]).toContain('–');
         expect(root.querySelectorAll('.analyticsRingFill')).toHaveLength(1);
         expect(tiles[2]).toContain('8:30 PM');
-        expect(tiles[3]).toContain('1.5 h'); expect(tiles[3]).toContain('2.4 episodes'); expect(root.querySelectorAll('.analyticsPip')).toHaveLength(3);
-        expect(tiles[4]).toContain('1.5 days'); expect(tiles[4]).toContain('movies 3 days · episodes 1 day');
+        expect(tiles[3]).toContain('1.5 h'); expect(tiles[3]).toContain('2.4 episodes'); expect(root.querySelectorAll('.analyticsPip:not(.analyticsStreakDay)')).toHaveLength(3);
+        expect(tiles[4]).toContain('Longest daily streak4 days12 Dec – 15 Dec · best person: Ann, 3 days'); expect(root.querySelectorAll('.analyticsStreakDay')).toHaveLength(4);
+        expect(tiles[5]).toContain('1.5 days'); expect(tiles[5]).toContain('movies 3 days · episodes 1 day');
     });
 
     test('a viewer page shows the same averages for one person, without per person and added-to-watched', () => {
         const root = renderViewer({ range: '30d', viewerId: 'u1', data: { name: 'Ann', watchMs: 3600000, sharePct: 33, plays: 4, movies: 1, episodes: 3, topGenre: null,
             heatmap: Array.from({ length: 7 }, () => Array(8).fill(0)), titles: [], devices: [], averages } });
         const tiles = [...root.querySelectorAll('.analyticsAverage')].map(node => node.textContent);
-        expect(tiles).toHaveLength(4);
+        expect(tiles).toHaveLength(5);
         expect(tiles[0]).not.toContain('per person');
+        expect(tiles[4]).not.toContain('best person');
         expect(tiles.some(text => text.startsWith('Added to first watched'))).toBe(false);
     });
 });

@@ -44,6 +44,17 @@ const typicalMinute = times => {
     const m = (Math.atan2(y, x) / (2 * Math.PI) * 1440 + 1440) % 1440;
     return Math.round(m / 15) * 15 % 1440;
 };
+// Longest run of calendar days in a row with at least one play: { days, from, to } (day keys), or null without plays.
+const streakOf = rows => {
+    const keys = [...new Set(rows.map(r => dayKey(r.startedAt)))].sort();
+    let best = null, run = null;
+    for (const k of keys) {
+        const [y, m, d] = run ? run.to.split('-').map(Number) : [];
+        run = run && dayKey(new Date(y, m - 1, d + 1).getTime()) === k ? { ...run, days: run.days + 1, to: k } : { days: 1, from: k, to: k };
+        if (!best || run.days > best.days) best = run;
+    }
+    return best;
+};
 const completionPct = rows => { const rs = rows.filter(r => r.runtimeMs > 0); return rs.length ? Math.round(100 * mean(rs.map(r => r.progress))) : null; };
 
 export class StatsQueries {
@@ -130,6 +141,10 @@ export class StatsQueries {
             episodesPerSitting: round1(mean(showSittings)),
             completionPct: { movies: completionPct(rows.filter(r => !r.episode)), episodes: completionPct(rows.filter(r => r.episode)) },
             typicalStartMinute: typicalMinute(sittings.map(x => x.startedAt)),
+            streak: streakOf(rows),
+            // Best single-person streak (ties go to the earlier run, then the name).
+            personStreak: viewers > 1 ? [...group(rows, r => r.userId).values()].map(rs => ({ name: rs.at(-1).userName, ...streakOf(rs) }))
+                .sort((x, y) => y.days - x.days || x.from.localeCompare(y.from) || String(x.name).localeCompare(String(y.name)))[0] : null,
         };
     }
 

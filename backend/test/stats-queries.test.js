@@ -312,3 +312,16 @@ test('days from added to first watched only count items added after stats began'
     assert.deepEqual(q.overview('7d').averages.addedToWatchedDays, { movies: 3, movieCount: 1, episodes: 1.5, episodeCount: 2 });
     assert.deepEqual(q.overview('all').averages.addedToWatchedDays.movieCount, 1);
 });
+
+test('longest daily streak, for everyone and the best single person', () => {
+    const { q, add } = setup();
+    const dk = n => new Date(at(n)).toLocaleDateString('sv');
+    for (const d of [6, 5, 4]) add({ startedAt: at(d), lastSeenAt: at(d) }); // Ann: 3 days in a row
+    for (const d of [3, 1, 0]) add({ userId: 'u2', userName: 'Bob', startedAt: at(d), lastSeenAt: at(d) }); // Bob: 2 in a row
+    const a = q.overview('7d').averages;
+    assert.deepEqual(a.streak, { days: 4, from: dk(6), to: dk(3) });
+    assert.deepEqual(a.personStreak, { name: 'Ann', days: 3, from: dk(6), to: dk(4) });
+    const v = q.viewer('u2', '7d').averages;
+    assert.deepEqual(v.streak, { days: 2, from: dk(1), to: dk(0) }); assert.equal(v.personStreak, null);
+    assert.equal(setup().q.overview('7d').averages.streak, null);
+});

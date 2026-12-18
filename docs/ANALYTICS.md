@@ -29,6 +29,8 @@ are ignored.
     (23:00 and 01:00 give midnight), rounded to 15 minutes.
   - Added to first watched (overview only) counts items added to the library
     after stats began whose first counted play falls in the range.
+  - Longest daily streak is the most calendar days in a row with a play
+    (overview: anyone, plus the best single person).
 
 ## Setup
 
