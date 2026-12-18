@@ -144,27 +144,113 @@ const dash = '–';
 const pctOrDash = value => (value == null ? dash : `${value}%`);
 const daysText = value => (value == null ? dash : `${value} ${value === 1 ? 'day' : 'days'}`);
 
+const SVG = 'http://www.w3.org/2000/svg';
+function svg(tag, attrs, children) {
+    const node = document.createElementNS(SVG, tag);
+    for (const [key, value] of Object.entries(attrs || {})) node.setAttribute(key, String(value));
+    for (const child of [children ?? []].flat()) if (child) node.append(child);
+    return node;
+}
+
+/** One average tile: label on top, a small picture, then the number and a short note. */
+function averageTile(label, visual, value, sub, className) {
+    return el('div', `analyticsStat analyticsAverage ${className || ''}`.trim(), [
+        el('span', 'analyticsMuted', label), visual, value != null ? el('span', 'analyticsStatValue', value) : null,
+        sub ? el('span', 'analyticsMuted analyticsSmall', sub) : null
+    ]);
+}
+
+/** Two horizontal bars on one scale: every day vs only days with watching. */
+function dailyBars(a) {
+    const rows = [['Every day', a.perDayMs, 'analyticsMovies'], ['Days with watching', a.perActiveDayMs, 'analyticsSeries']].filter(row => row[1] != null);
+    const widths = barWidths(rows.map(row => row[1]));
+    return el('div', 'analyticsAvgBars', rows.map(([label, ms, cls], index) => {
+        const bar = el('span', `analyticsAvgBar ${cls}`);
+        bar.style.width = widths[index];
+        const row = el('div', 'analyticsAvgBarRow', [el('span', 'analyticsSmall', label), el('span', 'analyticsAvgTrack', bar), el('strong', '', formatDuration(ms))]);
+        row.title = `${label}: ${formatDuration(ms)} on average`;
+        return row;
+    }));
+}
+
+/** A ring filled to pct, with the number inside. */
+function ring(pct, label, cls) {
+    const r = 26, length = 2 * Math.PI * r, value = pct ?? 0;
+    const node = el('div', 'analyticsRing', [
+        svg('svg', { viewBox: '0 0 64 64', 'aria-hidden': 'true' }, [
+            svg('circle', { cx: 32, cy: 32, r, class: 'analyticsRingTrack' }),
+            pct == null ? null : svg('circle', { cx: 32, cy: 32, r, class: `analyticsRingFill ${cls}`, 'stroke-dasharray': `${length * value / 100} ${length}`, transform: 'rotate(-90 32 32)' })
+        ]),
+        el('span', 'analyticsRingValue', pctOrDash(pct)),
+        el('span', 'analyticsSmall analyticsMuted', label)
+    ]);
+    node.title = pct == null ? `${label}: no data yet` : `${label}: people get ${pct}% of the way through on average`;
+    return node;
+}
+
+/** A 24-hour dial (midnight at the top) with a hand pointing at the usual start time. */
+function clockDial(minute) {
+    const angle = minute / 1440 * 2 * Math.PI, x = 40 + 28 * Math.sin(angle), y = 40 - 28 * Math.cos(angle);
+    const ticks = [['0', 40, 10], ['6', 72, 43], ['12', 40, 76], ['18', 8, 43]].map(([text, tx, ty]) => {
+        const label = svg('text', { x: tx, y: ty, class: 'analyticsDialText', 'text-anchor': 'middle' });
+        label.textContent = text;
+        return label;
+    });
+    return el('div', 'analyticsDial', svg('svg', { viewBox: '0 0 80 80', role: 'img', 'aria-label': `24-hour clock showing ${formatClock(minute)}` }, [
+        svg('circle', { cx: 40, cy: 40, r: 28, class: 'analyticsDialFace' }),
+        ...ticks,
+        svg('line', { x1: 40, y1: 40, x2: x, y2: y, class: 'analyticsDialHand' }),
+        svg('circle', { cx: x, cy: y, r: 4.5, class: 'analyticsDialDot' }),
+        svg('circle', { cx: 40, cy: 40, r: 2, class: 'analyticsDialHub' })
+    ]));
+}
+
+/** Episode blocks: one per episode in a typical sitting, the last one partly filled. */
+function episodePips(count) {
+    const full = Math.floor(count), part = count - full, pips = [];
+    for (let index = 0; index < Math.min(full, 8); index++) pips.push(el('span', 'analyticsPip analyticsSeries'));
+    if (part > 0 && full < 8) {
+        const fill = el('span', 'analyticsPipFill analyticsSeries');
+        fill.style.width = `${Math.round(part * 100)}%`;
+        pips.push(el('span', 'analyticsPip analyticsPipPart', fill));
+    }
+    const node = el('div', 'analyticsPips', pips);
+    node.title = `${count} episodes in a typical sitting`;
+    return node;
+}
+
+/** Added ●───── n days ─────● First watched */
+function addedTimeline(days) {
+    return el('div', 'analyticsTimeline', [
+        el('div', 'analyticsTimelineLine', [el('span', 'analyticsTimelineDot'), el('span', 'analyticsTimelineDays', daysText(days)), el('span', 'analyticsTimelineDot analyticsTimelineEnd')]),
+        el('div', 'analyticsTimelineLabels analyticsSmall analyticsMuted', [el('span', '', 'Added'), el('span', '', 'First watched')])
+    ]);
+}
+
 /** "Averages" card. The overview passes everyone's numbers (with per person and added-to-watched); a viewer page passes one person's. */
 function averagesCard(a, everyone) {
     const done = a.completionPct || {};
+    const tiles = [
+        averageTile('Daily watching', a.perDayMs ? dailyBars(a) : null, null,
+            everyone && a.perViewerMs != null ? `${formatDuration(a.perViewerMs)} per person in this range · ${a.activeDays} ${a.activeDays === 1 ? 'day' : 'days'} with watching`
+                : `${a.activeDays} ${a.activeDays === 1 ? 'day' : 'days'} with watching`),
+        averageTile('How far people get', el('div', 'analyticsRings', [ring(done.movies, 'Movies', 'analyticsRingMovies'), ring(done.episodes, 'Episodes', 'analyticsRingSeries')]),
+            null, 'average share of a movie or episode watched'),
+        averageTile('Usual start time', a.typicalStartMinute == null ? null : clockDial(a.typicalStartMinute),
+            a.typicalStartMinute == null ? dash : formatClock(a.typicalStartMinute), 'around when a sitting begins'),
+        averageTile('A typical sitting', a.episodesPerSitting ? episodePips(a.episodesPerSitting) : null, a.sittingMs == null ? dash : formatDuration(a.sittingMs),
+            [a.episodesPerSitting ? `${a.episodesPerSitting} episodes when watching shows` : null, `${a.sittings} ${a.sittings === 1 ? 'sitting' : 'sittings'}`].filter(Boolean).join(' · '))
+    ];
     const added = a.addedToWatchedDays;
-    let addedTile = null;
     if (everyone && added) {
         const count = added.movieCount + added.episodeCount;
-        const value = count ? daysText(round1((((added.movies ?? 0) * added.movieCount) + ((added.episodes ?? 0) * added.episodeCount)) / count)) : dash;
-        addedTile = stat('Added to first watched', value, count ? `movies ${daysText(added.movies)} · episodes ${daysText(added.episodes)}` : 'only items added since stats started');
+        const days = count ? round1((((added.movies ?? 0) * added.movieCount) + ((added.episodes ?? 0) * added.episodeCount)) / count) : null;
+        tiles.push(averageTile('Added to first watched', count ? addedTimeline(days) : null, count ? null : dash,
+            count ? `movies ${daysText(added.movies)} · episodes ${daysText(added.episodes)}` : 'only items added since stats started', 'analyticsAverageWide'));
     }
     return card('', [
         el('div', 'analyticsCardHead', [heading('Averages'), muted(everyone ? 'everyone, in this date range' : 'in this date range')]),
-        el('div', 'analyticsGrid analyticsGridStats', [
-            stat('Watch time per day', formatDuration(a.perDayMs), everyone && a.perViewerMs != null ? `${formatDuration(a.perViewerMs)} per person in total` : 'counting every day in the range'),
-            stat('Per day with watching', a.perActiveDayMs == null ? dash : formatDuration(a.perActiveDayMs), `${a.activeDays} ${a.activeDays === 1 ? 'day' : 'days'} with watching`),
-            stat('Sitting length', a.sittingMs == null ? dash : formatDuration(a.sittingMs), `${a.sittings} ${a.sittings === 1 ? 'sitting' : 'sittings'} (30 min break ends one)`),
-            stat('Episodes per sitting', a.episodesPerSitting == null ? dash : String(a.episodesPerSitting), 'when watching shows'),
-            stat('How far people get', `${pctOrDash(done.movies)} / ${pctOrDash(done.episodes)}`, 'movies / episodes, average'),
-            stat('Usual start time', a.typicalStartMinute == null ? dash : formatClock(a.typicalStartMinute), 'around when a sitting begins'),
-            addedTile
-        ])
+        el('div', 'analyticsGrid analyticsGridAverages', tiles)
     ]);
 }
 
