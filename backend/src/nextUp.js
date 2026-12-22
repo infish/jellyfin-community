@@ -14,7 +14,7 @@ const ROOT = '/api/community/next-up/hidden';
 export const NEXT_UP_PATH = '/Shows/NextUp';
 const ITEM_ID = /^[0-9a-f]{32}$|^[0-9a-f-]{36}$/i;
 const USER_CACHE_MS = 60_000;
-const AUTH_HEADERS = ['authorization', 'x-emby-authorization', 'x-emby-token', 'x-mediabrowser-token'];
+export const AUTH_HEADERS = ['authorization', 'x-emby-authorization', 'x-emby-token', 'x-mediabrowser-token'];
 const fail = (statusCode, message) => Object.assign(new Error(message), { statusCode });
 const normalId = value => typeof value === 'string' && ITEM_ID.test(value) ? value.replaceAll('-', '').toLowerCase() : null;
 

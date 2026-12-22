@@ -12,6 +12,7 @@ import { registerAnnouncements } from './announcements.js';
 import { registerClientErrors } from './clientErrors.js';
 import { ServerLogs, registerServerLogs } from './serverLogs.js';
 import { registerNextUp } from './nextUp.js';
+import { IdleGroups, registerWatchTogether } from './watchTogether.js';
 import { registerSearchHistory } from './searchHistory.js';
 
 const cleanText = value => typeof value === 'string' ? value.trim() : '';
@@ -61,12 +62,14 @@ export function buildServer(overrides = {}) {
     const requireDiscovery = user => { requireFeature(config.requestsEnabled && (config.mockUpstreams || config.liveCompatibilityVerified), 'Requests'); if (!upstreams.isDiscoveryEligible(user)) throw Object.assign(new Error('External discovery is unavailable for this account'), { statusCode: 403 }); };
     registerSocial(app, store, upstreams, config);
     registerRequestBoard(app, store, upstreams, config);
-    registerStats(app, store, upstreams, config);
+    const idleGroups = new IdleGroups(store.now);
+    registerStats(app, store, upstreams, config, { onSessions: sessions => idleGroups.sessions(sessions) });
     registerMediaReports(app, store, upstreams);
     registerAnnouncements(app, store);
     registerClientErrors(app, store);
     registerServerLogs(app, serverLogs);
     registerNextUp(app, store, upstreams, config);
+    registerWatchTogether(app, upstreams, config, idleGroups);
     registerSearchHistory(app, store);
 
     app.put('/api/community/presence/heartbeat', async request => {
