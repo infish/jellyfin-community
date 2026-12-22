@@ -6,6 +6,7 @@
 	# Plugin discovery and embedded HTML/JS are Jellyfin endpoints, not web files.
 	@pluginConfiguration path_regexp pluginConfiguration (?i)^/web/configurationpages?$
 	@nextUp path_regexp nextUp (?i)^/Shows/NextUp$
+	@groupList path_regexp groupList (?i)^/SyncPlay/List$
 	route {
 		handle /api/community/* {
 			reverse_proxy community:3096
@@ -15,6 +16,17 @@
 		# person removed from Next Up. If that service is down, Jellyfin answers.
 		handle @nextUp {
 			rewrite * /Shows/NextUp?{query}
+			reverse_proxy community:3096 {$JELLYFIN_UPSTREAM:http://jellyfin:8096} {
+				lb_policy first
+				lb_try_duration 2s
+				fail_duration 30s
+			}
+		}
+
+		# The Watch Together list goes through the community service, which leaves
+		# out abandoned groups. If that service is down, Jellyfin answers.
+		handle @groupList {
+			rewrite * /SyncPlay/List?{query}
 			reverse_proxy community:3096 {$JELLYFIN_UPSTREAM:http://jellyfin:8096} {
 				lb_policy first
 				lb_try_duration 2s

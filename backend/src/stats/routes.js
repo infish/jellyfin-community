@@ -6,7 +6,7 @@ const ID = /^[0-9a-f]{32}$/, MINUTE = 60_000, DAY = 86_400_000;
 const fail = (statusCode, message) => Object.assign(new Error(message), { statusCode });
 const cleanId = raw => String(raw ?? '').replaceAll('-', '').toLowerCase();
 
-export function registerStats(app, store, upstreams, config) {
+export function registerStats(app, store, upstreams, config, { onSessions = () => {} } = {}) {
     const key = () => app.requestBoard?.libraryApiKey || '';
     const enabled = config.statsEnabled !== false;
     const interval = Number(config.statsPollIntervalMs) || 0;
@@ -15,7 +15,12 @@ export function registerStats(app, store, upstreams, config) {
     const metadata = new StatsMetadata({ stats, json: (url, options) => upstreams.json(url, options), jellyfinUrl: config.jellyfinUrl, apiKey: key, log: err => app.log.warn({ err }, 'stats metadata request failed') });
     const collector = new StatsCollector({
         stats, onNewItem: id => metadata.queue(id), log: err => app.log.warn({ err }, 'stats collector poll failed'),
-        fetchSessions: async () => key() ? upstreams.json(`${config.jellyfinUrl}/Sessions?activeWithinSeconds=60`, { headers: metadata.headers() }) : []
+        fetchSessions: async () => {
+            if (!key()) return [];
+            const sessions = await upstreams.json(`${config.jellyfinUrl}/Sessions?activeWithinSeconds=60`, { headers: metadata.headers() });
+            onSessions(sessions);
+            return sessions;
+        }
     });
     const timers = [];
     const guard = (fn, what) => () => Promise.resolve().then(fn).catch(err => app.log.warn({ err }, `stats ${what} failed`));
