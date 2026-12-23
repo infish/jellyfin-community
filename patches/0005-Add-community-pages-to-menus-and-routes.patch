@@ -4,12 +4,12 @@ Subject: [PATCH] Add community pages to menus and routes
 Community, Requests, My reports, Reports and Analytics pages, plus the
 online presence button in the header.
 ---
- src/apps/legacy/routes/legacyRoutes/user.ts   | 37 +++++++++++-
- .../AppToolbar/userViews/UserViewNav.tsx      | 48 ++++++++++++++++
- .../components/drawers/MainDrawerContent.tsx  | 57 +++++++++++++++++++
- src/apps/modern/routes/legacyRoutes/user.ts   | 37 +++++++++++-
- src/scripts/libraryMenu.js                    | 20 +++++++
- 5 files changed, 197 insertions(+), 2 deletions(-)
+ src/apps/legacy/routes/legacyRoutes/user.ts   | 37 ++++++++++-
+ .../AppToolbar/userViews/UserViewNav.tsx      | 62 +++++++++++++++++++
+ .../components/drawers/MainDrawerContent.tsx  | 57 +++++++++++++++++
+ src/apps/modern/routes/legacyRoutes/user.ts   | 37 ++++++++++-
+ src/scripts/libraryMenu.js                    | 20 ++++++
+ 5 files changed, 211 insertions(+), 2 deletions(-)
 
 diff --git a/src/apps/legacy/routes/legacyRoutes/user.ts b/src/apps/legacy/routes/legacyRoutes/user.ts
 index 612572a865cba4dce5fcc6f6f91b63b3d21df391..7903278b76ac5624a41a464027e4fe755ad44f18 100644
@@ -70,11 +70,14 @@ index 612572a865cba4dce5fcc6f6f91b63b3d21df391..7903278b76ac5624a41a464027e4fe75
 +    householdFeaturesEnabled() || !['community', 'request-media', 'reports', 'my-reports', 'analytics'].includes(route.path || '')
 +);
 diff --git a/src/apps/modern/components/AppToolbar/userViews/UserViewNav.tsx b/src/apps/modern/components/AppToolbar/userViews/UserViewNav.tsx
-index 448f934a22de11d0de739eac8095642aa94b8f6f..8aeef48c85bfbb68e8cb7f6be8f0cfdac41b278e 100644
+index 448f934a22de11d0de739eac8095642aa94b8f6f..511d835c8c638271f301519092fac7d9bbe4eb5a 100644
 --- a/src/apps/modern/components/AppToolbar/userViews/UserViewNav.tsx
 +++ b/src/apps/modern/components/AppToolbar/userViews/UserViewNav.tsx
-@@ -3,6 +3,10 @@ import { BaseItemKind } from '@jellyfin/sdk/lib/generated-client/models/base-ite
+@@ -1,8 +1,13 @@
+ import type { BaseItemDto } from '@jellyfin/sdk/lib/generated-client/models/base-item-dto';
+ import { BaseItemKind } from '@jellyfin/sdk/lib/generated-client/models/base-item-kind';
  import { CollectionType } from '@jellyfin/sdk/lib/generated-client/models/collection-type';
++import AddToQueue from '@mui/icons-material/AddToQueue';
  import ArrowDropDown from '@mui/icons-material/ArrowDropDown';
  import Favorite from '@mui/icons-material/Favorite';
 +import FlagOutlined from '@mui/icons-material/FlagOutlined';
@@ -84,7 +87,7 @@ index 448f934a22de11d0de739eac8095642aa94b8f6f..8aeef48c85bfbb68e8cb7f6be8f0cfda
  import Button from '@mui/material/Button/Button';
  import Icon from '@mui/material/Icon';
  import { Theme } from '@mui/material/styles';
-@@ -20,6 +24,8 @@ import { useApi } from 'hooks/useApi';
+@@ -20,6 +25,8 @@ import { useApi } from 'hooks/useApi';
  import useCurrentTab from 'hooks/useCurrentTab';
  import { useWebConfig } from 'hooks/useWebConfig';
  import globalize from 'lib/globalize';
@@ -93,7 +96,7 @@ index 448f934a22de11d0de739eac8095642aa94b8f6f..8aeef48c85bfbb68e8cb7f6be8f0cfda
  
  import UserViewsMenu from './UserViewsMenu';
  
-@@ -72,6 +78,7 @@ const UserViewNav = () => {
+@@ -72,6 +79,7 @@ const UserViewNav = () => {
      }, [ isExtraLargeScreen, isLargeScreen ]);
  
      const { user } = useApi();
@@ -101,7 +104,7 @@ index 448f934a22de11d0de739eac8095642aa94b8f6f..8aeef48c85bfbb68e8cb7f6be8f0cfda
      const {
          data: userViews,
          isPending
-@@ -188,6 +195,47 @@ const UserViewNav = () => {
+@@ -188,6 +196,60 @@ const UserViewNav = () => {
                      />
                  </>
              )}
@@ -130,6 +133,19 @@ index 448f934a22de11d0de739eac8095642aa94b8f6f..8aeef48c85bfbb68e8cb7f6be8f0cfda
 +                    aria-current={location.pathname === '/analytics' ? 'page' : undefined}
 +                >
 +                    Analytics
++                </Button>
++            )}
++
++            {user?.Policy?.IsAdministrator && householdFeaturesEnabled() && (
++                <Button
++                    variant='text'
++                    color={location.pathname === '/request-media' ? 'primary' : 'inherit'}
++                    startIcon={<AddToQueue />}
++                    component={Link}
++                    to='/request-media'
++                    aria-current={location.pathname === '/request-media' ? 'page' : undefined}
++                >
++                    Requests
 +                </Button>
 +            )}
 +
