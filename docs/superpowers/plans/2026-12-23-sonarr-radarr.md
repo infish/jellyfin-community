@@ -19,6 +19,8 @@
 - App failures answer **502**, never the app's own status (a passed-through 401 looks like a Jellyfin sign-out; 500 hides the message). Admin input mistakes answer 400.
 - No new dependencies. Follow the compact style of `requestBoard.js`.
 
+- David runs **Sonarr 5.0.0.3119** (image by home-operations). Its source (`v5-develop`) still has API v3 with everything used here; the version check must accept 4 and 5. Always send lookup results back with all their fields (Sonarr 5 adds some, such as `seasonType` and `language`).
+
 ## Review Focus
 
 - Show already in Sonarr with the season off: the season is turned on and searched, others untouched (Task 1).
@@ -67,7 +69,7 @@
   - `saved settings survive a restart with mode 0600`
   - `changing the URL requires the key again`
   - `base path and trailing slash are kept usable` (first call goes to `http://nas:7878/radarr/api/v3/system/status`)
-  - `test rejects the wrong app and Sonarr 3`
+  - `test accepts Sonarr 4 and 5.0.0.3119, and rejects the wrong app and Sonarr 3`
   - `a new movie is posted with profile, folder and search`
   - `an existing movie makes no POST`
   - `a POST answering 400 for a title that now exists counts as existing`
@@ -156,7 +158,7 @@
 
 ### Task 5: Try it against real apps and open the pull request
 
-- [ ] **Step 1:** Start Docker, the local Jellyfin setup from project memory `/known-limits.md`, and real Radarr and Sonarr 4 containers. If an image or the apps' metadata service is blocked here, say so in the pull request; do not claim this step passed.
+- [ ] **Step 1:** Start Docker, the local Jellyfin setup from project memory `/known-limits.md`, and real Radarr and Sonarr 5 containers (Sonarr: the home-operations image, as close to David's 5.0.0.3119 as available). If an image or the apps' metadata service is blocked here, say so in the pull request; do not claim this step passed.
 - [ ] **Step 2:** Check in the apps themselves: a new movie has the right profile and folder and a search started; a new show has only the requested seasons **and their episodes** on; requesting another season turns on just that one; pressing Add for an existing movie succeeds.
 - [ ] **Step 3:** Stop Radarr, press Add. Expected: the error on the admin's card, Requested for an ordinary user, and Retry works after restarting it.
 - [ ] **Step 4:** Search responses, backend logs and the browser's network list for both API keys. Expected: none.

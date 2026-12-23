@@ -19,9 +19,9 @@ export class Upstreams {
         this.fetch = fetchImpl;
     }
 
-    async json(url, options = {}) {
+    async json(url, options = {}, timeoutMs = this.config.upstreamTimeoutMs) {
         const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), this.config.upstreamTimeoutMs);
+        const timer = setTimeout(() => controller.abort(), timeoutMs);
         try {
             const response = await this.fetch(url, { ...options, redirect: 'manual', signal: controller.signal });
             if (!response.ok) throw Object.assign(new Error(`Upstream returned ${response.status}`), { statusCode: response.status });
