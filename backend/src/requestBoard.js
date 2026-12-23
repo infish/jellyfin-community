@@ -1,18 +1,23 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync,writeFileSync,renameSync,unlinkSync } from 'node:fs';
 import { dirname,join } from 'node:path';
+import { APPS,DownloadApps } from './downloadApps.js';
 
 const fail=(message,statusCode=400)=> {throw Object.assign(new Error(message),{statusCode});};
 const TYPES=['movie','tv'];
 export const COMPLETION_DELAY=72*60*60*1000;
 export const REQUEST_STATES=['requested','in_progress','available','declined'];
+const OPEN="removed_at IS NULL AND status IN('requested','in_progress')";
 const clean=value=>typeof value==='string' ? value.trim() : '';
 const normalized=value=>clean(value).normalize('NFKC').toLocaleLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
+
+const imdbId=title=>/^tt[0-9]{7,10}$/.test(title.providerIds.imdb || '') ? title.providerIds.imdb : null;
 
 export class RequestBoard {
     constructor(store,upstreams,config) {
         this.store=store; this.db=store.db; this.upstreams=upstreams; this.config=config;
         this.detailsCache=new Map(); this.inventoryCache=new Map(); this.lastSync=new Map(); this.syncing=false;
+        this.downloadApps=new DownloadApps(upstreams,config); this.adding=new Set();
         this.credentialPath=config.databasePath===':memory:' ? null : join(dirname(config.databasePath),'catalog-credentials.json');
         if (!config.tmdbReadToken && this.credentialPath) {
             try {this.config.tmdbReadToken=JSON.parse(readFileSync(this.credentialPath,'utf8')).tmdbReadToken || '';}
@@ -25,13 +30,19 @@ export class RequestBoard {
             CREATE INDEX IF NOT EXISTS request_board_order ON request_board(created_at DESC,id DESC);
             CREATE UNIQUE INDEX IF NOT EXISTS request_board_person_title ON request_board(author_id,media_type,media_id) WHERE removed_at IS NULL;
             INSERT OR IGNORE INTO migrations VALUES(4,datetime('now'));`);
-        this.migrateCompletion(); this.loadLibraryCredential();
+        this.migrateCompletion(); this.migrateSent(); this.loadLibraryCredential();
     }
     // Migration keeps existing requests and starts no countdown without a library check.
     migrateCompletion() {
         const columns=this.db.prepare('PRAGMA table_info(request_board)').all();
         if (!columns.some(c=>c.name==='available_at')) this.db.exec('ALTER TABLE request_board ADD COLUMN available_at INTEGER');
         this.db.exec("INSERT OR IGNORE INTO migrations VALUES(5,datetime('now'))");
+    }
+    // When a request was last sent to Radarr or Sonarr. Separate from the status, which the library check also sets.
+    migrateSent() {
+        const columns=this.db.prepare('PRAGMA table_info(request_board)').all();
+        if (!columns.some(c=>c.name==='sent_at')) this.db.exec('ALTER TABLE request_board ADD COLUMN sent_at INTEGER');
+        this.db.exec("INSERT OR IGNORE INTO migrations VALUES(6,datetime('now'))");
     }
     loadLibraryCredential() {
         this.libraryCredentialPath=this.credentialPath ? join(dirname(this.credentialPath),'library-credentials.json') : null;
@@ -46,7 +57,7 @@ export class RequestBoard {
         const row=this.db.prepare('SELECT media_type,media_id FROM request_board WHERE id=? AND removed_at IS NULL').get(id);
         if (!row) fail('Request not found',404);
         const title=await this.details(user,row.media_type,row.media_id);
-        const imdb=/^tt[0-9]{7,10}$/.test(title.providerIds.imdb || '') ? title.providerIds.imdb : null;
+        const imdb=imdbId(title);
         return {imdb,imdbUrl:imdb ? `https://www.imdb.com/title/${imdb}/` : null,tmdb:String(row.media_id),tmdbUrl:`https://www.themoviedb.org/${row.media_type}/${row.media_id}`};
     }
     async reconcile(user,header) {
@@ -186,7 +197,7 @@ export class RequestBoard {
             const key=`${r.media_type}:${r.media_id}`;
             if (!groups.has(key)) groups.set(key,{mediaType:r.media_type,mediaId:r.media_id,title:r.title,year:r.year,
                 posterUrl:r.poster_path ? `/api/community/catalog/artwork?path=${encodeURIComponent(r.poster_path)}` : null,requests:[]});
-            groups.get(key).requests.push({id:r.id,authorId:r.author_id,displayName:r.display_name,seasons:JSON.parse(r.seasons),status:r.status,createdAt:r.created_at,availableAt:r.available_at,removeAfter:r.status==='available' && r.available_at!=null ? r.available_at+COMPLETION_DELAY : null,canRemove:r.author_id===user.id || user.isAdmin});
+            groups.get(key).requests.push({id:r.id,authorId:r.author_id,displayName:r.display_name,seasons:JSON.parse(r.seasons),status:r.status,createdAt:r.created_at,availableAt:r.available_at,removeAfter:r.status==='available' && r.available_at!=null ? r.available_at+COMPLETION_DELAY : null,canRemove:r.author_id===user.id || user.isAdmin,...(user.isAdmin ? {sent:r.sent_at!=null} : {})});
         }
         return {items:[...groups.values()]};
     }
@@ -204,7 +215,12 @@ export class RequestBoard {
         }
         const existing=this.db.prepare('SELECT id,seasons,status FROM request_board WHERE author_id=? AND media_type=? AND media_id=? AND removed_at IS NULL').get(user.id,title.mediaType,title.mediaId);
         if (existing) {
-            if (title.mediaType==='tv') this.db.prepare('UPDATE request_board SET seasons=?,updated_at=?,status=?,available_at=NULL WHERE id=?').run(JSON.stringify([...new Set([...JSON.parse(existing.seasons),...seasons])].sort((a,b)=>a-b)),this.store.now(),existing.status==='declined' || existing.status==='available' ? 'requested' : existing.status,existing.id);
+            if (title.mediaType==='tv') {
+                const before=JSON.parse(existing.seasons),merged=[...new Set([...before,...seasons])].sort((a,b)=>a-b);
+                const reopened=existing.status==='declined' || existing.status==='available';
+                this.db.prepare(`UPDATE request_board SET seasons=?,updated_at=?,status=?,available_at=NULL${reopened || merged.length>before.length ? ',sent_at=NULL' : ''} WHERE id=?`)
+                    .run(JSON.stringify(merged),this.store.now(),reopened ? 'requested' : existing.status,existing.id);
+            }
             return {id:existing.id,existing:true};
         }
         const recent=this.db.prepare('SELECT COUNT(*) n FROM request_board WHERE author_id=? AND created_at>?').get(user.id,this.store.now()-60_000).n;
@@ -212,6 +228,27 @@ export class RequestBoard {
         const id=randomUUID(),now=this.store.now();
         this.db.prepare('INSERT INTO request_board(id,author_id,display_name,media_type,media_id,title,year,poster_path,seasons,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)').run(id,user.id,user.name,title.mediaType,title.mediaId,title.title,title.year,title.posterPath,JSON.stringify(seasons),now,now);
         return {id,existing:false};
+    }
+    downloadAdmin(user) {this.access(user); if (!user.isAdmin) fail('Only administrators can use Sonarr and Radarr',403);}
+    // Sends a title to Radarr or Sonarr on behalf of everyone waiting for it. A failure changes no request.
+    async sendTitle(user,type,id) {
+        this.downloadAdmin(user); this.validate(type,id);
+        const key=`${type}:${Number(id)}`; if (this.adding.has(key)) fail('This title is already being added',409);
+        this.adding.add(key);
+        try {
+            const rows=this.db.prepare(`SELECT id,seasons FROM request_board WHERE media_type=? AND media_id=? AND ${OPEN}`).all(type,Number(id));
+            if (!rows.length) fail('Request not found',404);
+            const app=Object.values(APPS).find(entry=>entry.type===type).label,imdb=imdbId(await this.details(user,type,Number(id)));
+            if (!imdb) fail(`This title has no IMDb ID, so ${app} cannot match it`,502);
+            const seasons=[...new Set(rows.flatMap(row=>JSON.parse(row.seasons)))].sort((a,b)=>a-b);
+            const {existing}=type==='movie' ? await this.downloadApps.addMovie(imdb) : await this.downloadApps.addSeries(imdb,seasons);
+            // A request that gained a season meanwhile keeps its status, so Add stays available for it.
+            const sent=this.db.prepare(`UPDATE request_board SET status='in_progress',sent_at=?,updated_at=? WHERE id=? AND seasons=? AND ${OPEN}`),now=this.store.now();
+            this.db.exec('BEGIN IMMEDIATE');
+            try {for (const row of rows) sent.run(now,now,row.id,row.seasons); this.db.exec('COMMIT');}
+            catch (error) {this.db.exec('ROLLBACK'); throw error;}
+            return {app,existing};
+        } finally {this.adding.delete(key);}
     }
     remove(user,id) {
         this.access(user); const row=this.db.prepare('SELECT author_id FROM request_board WHERE id=? AND removed_at IS NULL').get(id);
@@ -259,6 +296,10 @@ export function registerRequestBoard(app,store,upstreams,config) {
         }
         board.libraryApiKey=apiKey; return {backgroundReady:true};
     });
+    app.get('/api/community/request-board/download-apps',async r=> {board.downloadAdmin(r.communityUser); return board.downloadApps.settings();});
+    app.post('/api/community/request-board/download-apps/:app/test',async r=> {board.downloadAdmin(r.communityUser); return board.downloadApps.test(r.params.app,r.body);});
+    app.put('/api/community/request-board/download-apps/:app',async r=> {board.downloadAdmin(r.communityUser); return board.downloadApps.save(r.params.app,r.body);});
+    app.post('/api/community/request-board/title/:type/:id/add',async r=>board.sendTitle(r.communityUser,r.params.type,r.params.id));
     app.get('/api/community/request-board/:id/identifiers',async r=>board.identifiers(r.communityUser,r.params.id));
     app.get('/api/community/request-board',async r=> {board.access(r.communityUser); await board.reconcileCaller(r.communityUser,r.headers.authorization); return board.list(r.communityUser);});
     app.post('/api/community/request-board',async (r,response)=>response.code(201).send(await board.add(r.communityUser,r.headers.authorization,r.body)));

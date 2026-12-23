@@ -23,6 +23,29 @@ TMDB attribution appears under Credits on the request page with its approved,
 unmodified logo. Search and title details use its fixed official API; poster
 requests use validated paths on its fixed image host.
 
+## Sonarr and Radarr
+
+Administrators can send a requested title to Radarr (movies) or Sonarr 4 or newer
+(shows) with one press of **Add** on its card.
+
+Setup: at the bottom of Requests, enter each app's address and API key (in the app:
+Settings → General), press Test connection, choose a quality profile and root
+folder, and save. The address must be reachable from the community container.
+Changing the address requires entering the key again.
+
+Add looks the title up by its IMDb ID and starts a search. It covers every open
+request for that title, so a show gets all seasons people asked for and no others.
+A movie already in Radarr counts as success and is left alone. For a show already
+in Sonarr, the requested seasons are turned on and searched; other seasons are not
+touched. Afterwards the requests become In progress. If anything fails, they keep
+their status, only the administrator sees the reason, and Add can be pressed again.
+If someone asks for another season later, Add returns. Changing a status by hand
+never contacts either app.
+
+All calls go through the community service. The keys are saved with mode 0600 in
+`/data/download-apps.json` and never returned to the browser. Preserve this file
+in private backups.
+
 ## Library check and permissions
 
 The check runs for the person placing the request, using that person's Jellyfin
@@ -41,8 +64,8 @@ board statuses manually: Requested, In progress, Available, or Declined.
 
 Removal is soft deletion and is enforced on the server: only the original
 requester or a verified Jellyfin administrator can remove a request. Removing
-one request preserves other people requesting the same title. Media files and
-Sonarr/Radarr are not changed. The existing guarded Seerr adapter remains disabled.
+one request preserves other people requesting the same title. Removing a request
+does not change media files, Sonarr or Radarr. The existing guarded Seerr adapter remains disabled.
 External discovery for restricted accounts remains blocked until its visibility
 policy can be safely supported.
 
