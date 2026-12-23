@@ -9,6 +9,22 @@ export function requestPoster(item) {
     poster.classList.remove('communityInitials'); poster.classList.add('requestBoardPoster');
     return poster;
 }
+// Admin only: sends the title to Radarr or Sonarr for everyone who still waits for it.
+function downloadControl(item,onChange) {
+    const open=item.requests.filter(request=>['requested','in_progress'].includes(request.status)); if(!open.length) return null;
+    const app=item.mediaType==='tv' ? 'Sonarr' : 'Radarr';
+    const control=document.createElement('div'); control.className='requestDownload';
+    const showSent=()=> {const sent=document.createElement('span'); sent.className='communityMuted'; sent.textContent=`Sent to ${app}`; control.replaceChildren(sent);};
+    if(open.every(request=>request.sent)) {showSent(); return control;}
+    const problem=document.createElement('small'); problem.className='communityError'; problem.setAttribute('role','alert');
+    const button=action(`Add to ${app}`,async()=> {
+        button.disabled=true; button.textContent='Adding…'; problem.textContent='';
+        try {await communityFetch(`/request-board/title/${item.mediaType}/${item.mediaId}/add`,{method:'POST'});}
+        catch(error) {button.disabled=false; button.textContent='Retry'; problem.textContent=error.message; return;}
+        showSent(); await onChange();
+    });
+    control.append(button,problem); return control;
+}
 export function requestCard(item,me,onChange,onError,compact=false) {
     const card=document.createElement('article'); card.className='requestBoardCard';
     const identity=document.createElement('a'); identity.href='#/request-media'; identity.className='requestBoardIdentity';
@@ -32,6 +48,7 @@ export function requestCard(item,me,onChange,onError,compact=false) {
                 if(!data.imdb) {const note=document.createElement('small'); note.textContent='No IMDb ID supplied by the catalogue.'; identifiers.append(note);}
             } catch(error) {button.disabled=false; onError(error.message);}
         }); identifiers.append(button); card.append(identifiers);
+        const download=downloadControl(item,onChange); if(download) card.append(download);
     }
     for (const request of compact ? item.requests.slice(0,3) : item.requests) {
         const row=document.createElement('div'); row.className='requestBoardPerson';

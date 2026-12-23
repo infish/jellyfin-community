@@ -197,6 +197,8 @@
 .communityChatPlayback .communityChatPanel { height: min(30em,calc(65dvh - 9em)); min-height: 0; margin-bottom: 0; }
 .requestIdentifiers { display: flex; flex-wrap: wrap; gap: .5em; align-items: center; font-size: .85em; margin: .5em 0; }
 .requestIdentifiers > small,.requestCleanupDate { flex-basis: 100%; color: #aaa; }
+.requestDownload { display: flex; flex-wrap: wrap; gap: .5em; align-items: center; margin: .5em 0; }
+.requestDownload .communityError { min-height: 0; }
 .requestLibrarySetup { display: grid; gap: .7em; padding: 1.2em; border: 1px solid #ffffff20; border-radius: .8em; margin-top: 1.5em; }
 .requestLibrarySetup input { background: #171b22; color: inherit; border: 1px solid #ffffff35; border-radius: .4em; padding: .7em; }
 @media (max-width: 600px) { .communityChatPlayback .communityChatPanel { height: 100dvh; min-height: 0; } }

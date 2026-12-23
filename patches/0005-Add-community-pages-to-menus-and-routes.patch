@@ -5,11 +5,11 @@ Community, Requests, My reports, Reports and Analytics pages, plus the
 online presence button in the header.
 ---
  src/apps/legacy/routes/legacyRoutes/user.ts   | 37 +++++++++++-
- .../AppToolbar/userViews/UserViewNav.tsx      | 48 ++++++++++++++++
+ .../AppToolbar/userViews/UserViewNav.tsx      | 44 +++++++++++++-
  .../components/drawers/MainDrawerContent.tsx  | 57 +++++++++++++++++++
  src/apps/modern/routes/legacyRoutes/user.ts   | 37 +++++++++++-
  src/scripts/libraryMenu.js                    | 20 +++++++
- 5 files changed, 197 insertions(+), 2 deletions(-)
+ 5 files changed, 190 insertions(+), 5 deletions(-)
 
 diff --git a/src/apps/legacy/routes/legacyRoutes/user.ts b/src/apps/legacy/routes/legacyRoutes/user.ts
 index 612572a865cba4dce5fcc6f6f91b63b3d21df391..7903278b76ac5624a41a464027e4fe755ad44f18 100644
@@ -70,11 +70,14 @@ index 612572a865cba4dce5fcc6f6f91b63b3d21df391..7903278b76ac5624a41a464027e4fe75
 +    householdFeaturesEnabled() || !['community', 'request-media', 'reports', 'my-reports', 'analytics'].includes(route.path || '')
 +);
 diff --git a/src/apps/modern/components/AppToolbar/userViews/UserViewNav.tsx b/src/apps/modern/components/AppToolbar/userViews/UserViewNav.tsx
-index 448f934a22de11d0de739eac8095642aa94b8f6f..8aeef48c85bfbb68e8cb7f6be8f0cfdac41b278e 100644
+index 448f934a22de11d0de739eac8095642aa94b8f6f..f7d0c10877b24e57b30b63cb59639586c84f0b14 100644
 --- a/src/apps/modern/components/AppToolbar/userViews/UserViewNav.tsx
 +++ b/src/apps/modern/components/AppToolbar/userViews/UserViewNav.tsx
-@@ -3,6 +3,10 @@ import { BaseItemKind } from '@jellyfin/sdk/lib/generated-client/models/base-ite
+@@ -1,8 +1,13 @@
+ import type { BaseItemDto } from '@jellyfin/sdk/lib/generated-client/models/base-item-dto';
+ import { BaseItemKind } from '@jellyfin/sdk/lib/generated-client/models/base-item-kind';
  import { CollectionType } from '@jellyfin/sdk/lib/generated-client/models/collection-type';
++import AddToQueue from '@mui/icons-material/AddToQueue';
  import ArrowDropDown from '@mui/icons-material/ArrowDropDown';
  import Favorite from '@mui/icons-material/Favorite';
 +import FlagOutlined from '@mui/icons-material/FlagOutlined';
@@ -84,67 +87,75 @@ index 448f934a22de11d0de739eac8095642aa94b8f6f..8aeef48c85bfbb68e8cb7f6be8f0cfda
  import Button from '@mui/material/Button/Button';
  import Icon from '@mui/material/Icon';
  import { Theme } from '@mui/material/styles';
-@@ -20,6 +24,8 @@ import { useApi } from 'hooks/useApi';
+@@ -20,6 +25,9 @@ import { useApi } from 'hooks/useApi';
  import useCurrentTab from 'hooks/useCurrentTab';
  import { useWebConfig } from 'hooks/useWebConfig';
  import globalize from 'lib/globalize';
 +import { householdFeaturesEnabled } from 'scripts/community/clientCompatibility';
++import CommunityNavLink from 'scripts/community/CommunityNavLink';
 +import { useReportsSummary } from 'scripts/community/useReportsSummary';
  
  import UserViewsMenu from './UserViewsMenu';
  
-@@ -72,6 +78,7 @@ const UserViewNav = () => {
-     }, [ isExtraLargeScreen, isLargeScreen ]);
+@@ -63,15 +71,18 @@ const UserViewNav = () => {
+     const { activeTab } = useCurrentTab();
+     const { menuLinks } = useWebConfig();
  
-     const { user } = useApi();
++    const { user } = useApi();
++    const showAdminLinks = !!user?.Policy?.IsAdministrator && householdFeaturesEnabled();
+     const isExtraLargeScreen = useMediaQuery((t: Theme) => t.breakpoints.up('xl'));
+     const isLargeScreen = useMediaQuery((t: Theme) => t.breakpoints.up('lg'));
+     const maxViews = useMemo(() => {
+         if (isExtraLargeScreen) return MAX_USER_VIEWS_XL;
+         if (isLargeScreen) return MAX_USER_VIEWS_LG;
+-        return MAX_USER_VIEWS_MD;
+-    }, [ isExtraLargeScreen, isLargeScreen ]);
++        // Leave room for the administrator links in narrow windows.
++        return showAdminLinks ? MAX_USER_VIEWS_MD - 1 : MAX_USER_VIEWS_MD;
++    }, [ isExtraLargeScreen, isLargeScreen, showAdminLinks ]);
+ 
+-    const { user } = useApi();
 +    const reports = useReportsSummary(!!user);
      const {
          data: userViews,
          isPending
-@@ -188,6 +195,47 @@ const UserViewNav = () => {
+@@ -100,6 +111,9 @@ const UserViewNav = () => {
+         return navItems;
+     }, [maxViews, navItems]);
+ 
++    // Our links show only their icons when the window is narrow or already full of libraries.
++    const isCompact = !isLargeScreen || (!isExtraLargeScreen && primaryNavItems.length >= MAX_USER_VIEWS_LG);
++
+     const overflowNavItems = useMemo(() => (
+         navItems.slice(primaryNavItems?.length || 0)
+     ), [ primaryNavItems, navItems ]);
+@@ -188,6 +202,30 @@ const UserViewNav = () => {
                      />
                  </>
              )}
 +
-+            {user?.Policy?.IsAdministrator && householdFeaturesEnabled() && (
-+                <Button
-+                    variant='text'
-+                    color={location.pathname === '/reports' ? 'primary' : 'inherit'}
-+                    startIcon={<Badge color='primary' badgeContent={reports.open || 0} max={99}><FlagOutlined /></Badge>}
-+                    component={Link}
-+                    to='/reports'
-+                    aria-current={location.pathname === '/reports' ? 'page' : undefined}
-+                    aria-label={reports.open ? `Reports, ${reports.open} open` : undefined}
-+                >
-+                    Reports
-+                </Button>
-+            )}
-+
-+            {user?.Policy?.IsAdministrator && householdFeaturesEnabled() && (
-+                <Button
-+                    variant='text'
-+                    color={location.pathname === '/analytics' ? 'primary' : 'inherit'}
-+                    startIcon={<Insights />}
-+                    component={Link}
-+                    to='/analytics'
-+                    aria-current={location.pathname === '/analytics' ? 'page' : undefined}
-+                >
-+                    Analytics
-+                </Button>
++            {showAdminLinks && (
++                <>
++                    <CommunityNavLink
++                        to='/reports'
++                        label='Reports'
++                        description={reports.open ? `Reports, ${reports.open} open` : undefined}
++                        icon={<Badge color='primary' badgeContent={reports.open || 0} max={99}><FlagOutlined /></Badge>}
++                        compact={isCompact}
++                    />
++                    <CommunityNavLink to='/analytics' label='Analytics' icon={<Insights />} compact={isCompact} />
++                    <CommunityNavLink to='/request-media' label='Requests' icon={<AddToQueue />} compact={isCompact} />
++                </>
 +            )}
 +
 +            {householdFeaturesEnabled() && reports.unread > 0 && (
-+                <Button
-+                    variant='text'
-+                    color={location.pathname === '/my-reports' ? 'primary' : 'inherit'}
-+                    startIcon={<Badge color='primary' badgeContent={reports.unread} max={99}><OutlinedFlag /></Badge>}
-+                    component={Link}
++                <CommunityNavLink
 +                    to='/my-reports'
-+                    aria-current={location.pathname === '/my-reports' ? 'page' : undefined}
-+                    aria-label={`My reports, ${reports.unread} with new replies`}
-+                >
-+                    My reports
-+                </Button>
++                    label='My reports'
++                    description={`My reports, ${reports.unread} with new replies`}
++                    icon={<Badge color='primary' badgeContent={reports.unread} max={99}><OutlinedFlag /></Badge>}
++                    compact={isCompact}
++                />
 +            )}
          </>
      );
