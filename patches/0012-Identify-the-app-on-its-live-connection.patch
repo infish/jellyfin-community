@@ -1,0 +1,36 @@
+From: Jellyfin Household Maintainer <maintainer@localhost>
+Subject: [PATCH] Identify the app on its live connection
+
+Adds the app name and device ID to the WebSocket address, so Jellyfin ties
+the connection to the same device as the app's other requests.
+---
+ src/utils/jellyfin-apiclient/compat.ts | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/src/utils/jellyfin-apiclient/compat.ts b/src/utils/jellyfin-apiclient/compat.ts
+index 92fa919dcd3bb0a2d3f9c6f02b8d75149dd2d59d..fcb57828f3ce9b259f804a94be567c32c0559ca5 100644
+--- a/src/utils/jellyfin-apiclient/compat.ts
++++ b/src/utils/jellyfin-apiclient/compat.ts
+@@ -4,6 +4,8 @@ import type { ApiClient } from 'jellyfin-apiclient';
+ import { getLanguages } from 'lib/globalize';
+ import { safeDecodeURIComponent } from 'utils/url';
+ 
++import { identifySocket } from './socketIdentity';
++
+ const getParameters = (apiClient: ApiClient): JellyfinParameters => ({
+     // The SDK encodes these values when creating the authorization header,
+     // so we need to decode them here to avoid double encoding.
+@@ -24,11 +26,11 @@ const getParameters = (apiClient: ApiClient): JellyfinParameters => ({
+  * @returns {Api} An equivalent SDK Api instance.
+  */
+ export const toApi = (apiClient: ApiClient): Api => {
+-    return (new Jellyfin(getParameters(apiClient)))
++    return identifySocket((new Jellyfin(getParameters(apiClient)))
+         .createApi(
+             apiClient.serverAddress(),
+             apiClient.accessToken()
+-        );
++        ));
+ };
+ 
+ /**

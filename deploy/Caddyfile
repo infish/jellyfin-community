@@ -7,6 +7,12 @@
 	@pluginConfiguration path_regexp pluginConfiguration (?i)^/web/configurationpages?$
 	@nextUp path_regexp nextUp (?i)^/Shows/NextUp$
 	@groupList path_regexp groupList (?i)^/SyncPlay/List$
+	@groupPing path_regexp groupPing (?i)^/SyncPlay/Ping$
+	@socketDevice {
+		path_regexp (?i)^/socket$
+		query deviceId=*
+		header !Authorization
+	}
 	route {
 		handle /api/community/* {
 			reverse_proxy community:3096
@@ -32,6 +38,24 @@
 				lb_try_duration 2s
 				fail_duration 30s
 			}
+		}
+
+		# Members of a group report here every minute. The community service passes
+		# it on to Jellyfin and notes who is really taking part.
+		handle @groupPing {
+			rewrite * /SyncPlay/Ping?{query}
+			reverse_proxy community:3096 {$JELLYFIN_UPSTREAM:http://jellyfin:8096} {
+				lb_policy first
+				lb_try_duration 2s
+				fail_duration 30s
+			}
+		}
+
+		# A browser can't send its device ID with a WebSocket, so the web app puts
+		# it in the address. Without it Jellyfin may connect the wrong device.
+		handle @socketDevice {
+			request_header Authorization `MediaBrowser Client="{query.client}", DeviceId="{query.deviceId}"`
+			reverse_proxy {$JELLYFIN_UPSTREAM:http://jellyfin:8096}
 		}
 
 		handle @pluginConfiguration {
