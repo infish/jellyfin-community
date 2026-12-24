@@ -28,7 +28,10 @@ class Upstream(http.server.BaseHTTPRequestHandler):
         self.send_header('Content-Type', 'application/json')
         self.end_headers()
         # Echo the complete target so path/query stripping is detectable.
-        self.wfile.write(self.path.encode() if status == 200 else b'Unauthorized')
+        if self.path.lower().startswith('/socket'):
+            self.wfile.write((self.headers.get('Authorization') or 'none').encode())
+        else:
+            self.wfile.write(self.path.encode() if status == 200 else b'Unauthorized')
     def log_message(self, *_):
         pass
 
@@ -99,6 +102,16 @@ class Routing(unittest.TestCase):
         path = '/System/Info/Public?probe=yes'
         status, body, _ = request(self.base + path)
         self.assertEqual((status, body), (200, path.encode()))
+
+    def test_live_connection_names_its_device(self):
+        # The values stay encoded, as in the header the web app sends with other requests.
+        named = 'MediaBrowser Client="Jellyfin%20Web", DeviceId="a%2Bb%3D"'
+        for path, auth, expected in [
+            ('/socket?ApiKey=t&client=Jellyfin%2520Web&deviceId=a%252Bb%253D', None, named),
+            ('/socket?ApiKey=t', None, 'none'),
+            ('/socket?ApiKey=t&deviceId=x', ADMIN, ADMIN)]:
+            with self.subTest(path=path, auth=auth):
+                self.assertEqual(request(self.base + path, auth)[1].decode(), expected)
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)
