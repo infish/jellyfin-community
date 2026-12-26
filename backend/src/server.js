@@ -14,6 +14,7 @@ import { ServerLogs, registerServerLogs } from './serverLogs.js';
 import { registerNextUp } from './nextUp.js';
 import { IdleGroups, registerWatchTogether } from './watchTogether.js';
 import { registerSearchHistory } from './searchHistory.js';
+import { registerCzechTitles } from './czechTitles.js';
 
 const cleanText = value => typeof value === 'string' ? value.trim() : '';
 const codePoints = value => [...value].length;
@@ -71,6 +72,7 @@ export function buildServer(overrides = {}) {
     registerNextUp(app, store, upstreams, config);
     registerWatchTogether(app, upstreams, config, idleGroups);
     registerSearchHistory(app, store);
+    registerCzechTitles(app, store, upstreams, config);
 
     app.put('/api/community/presence/heartbeat', async request => {
         requireFeature(config.presenceEnabled, 'Presence');

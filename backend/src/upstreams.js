@@ -25,7 +25,7 @@ export class Upstreams {
         try {
             const response = await this.fetch(url, { ...options, redirect: 'manual', signal: controller.signal });
             if (!response.ok) throw Object.assign(new Error(`Upstream returned ${response.status}`), { statusCode: response.status });
-            return await response.json();
+            return response.status === 204 ? null : await response.json();
         } finally { clearTimeout(timer); }
     }
 

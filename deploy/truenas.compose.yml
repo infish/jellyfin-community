@@ -28,6 +28,7 @@ services:
       LIVE_COMPAT_VERIFIED: "false"
       MOCK_UPSTREAMS: "false"
       STATS_ENABLED: "true"
+      CZECH_TITLES_ENABLED: "true"
       TZ: Europe/Prague
     volumes:
       - /mnt/REPLACE_POOL/apps/jellyfin-community:/data
