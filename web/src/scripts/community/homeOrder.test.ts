@@ -2,7 +2,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 vi.mock('scripts/settings/userSettings',()=>({}));
 vi.mock('components/focusManager',()=>({default:{autoFocus:vi.fn()}}));
 vi.mock('components/homesections/homesections',()=>({default:{
- loadSections:async (host:HTMLElement)=>{host.innerHTML='<section data-home-section="smalllibrarytiles">My Media</section><section data-home-section="resume">Continue Watching</section><section data-home-section="nextup">Next Up</section><section data-home-section="latestmedia">Recently Added</section>';},
+ loadSections:async (host:HTMLElement,_api:unknown,_user:unknown,_settings:unknown,arrangeRows:(rows:HTMLElement)=>void)=>{host.innerHTML='<section data-home-section="smalllibrarytiles">My Media</section><section data-home-section="resume">Continue Watching</section><section data-home-section="nextup">Next Up</section><section data-home-section="latestmedia">Recently Added</section>';arrangeRows(host);},
  resume:async()=>{},pause:()=>{},destroySections:(host:HTMLElement)=>{host.innerHTML='';}
 }}));
 vi.mock('lib/jellyfin-apiclient',()=>({ServerConnections:{currentApiClient:()=>({getCurrentUser:async()=>({})})}}));
