@@ -27,6 +27,7 @@ services:
       LIVE_COMPAT_VERIFIED: "${LIVE_COMPAT_VERIFIED:-false}"
       MOCK_UPSTREAMS: "${MOCK_UPSTREAMS:-false}"
       STATS_ENABLED: "true"
+      CZECH_TITLES_ENABLED: "true"
       TZ: Europe/Prague
     volumes:
       - community-data:/data

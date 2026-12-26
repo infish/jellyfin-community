@@ -27,6 +27,8 @@ export const config = {
     requestSyncIntervalMs: 300_000,
     statsEnabled: flag('STATS_ENABLED', true),
     statsPollIntervalMs: 10_000,
+    czechTitlesEnabled: flag('CZECH_TITLES_ENABLED', true),
+    czechTitlesIntervalMs: 10 * 60_000,
     tmdbReadToken: process.env.TMDB_READ_TOKEN || '',
     liveCompatibilityVerified: flag('LIVE_COMPAT_VERIFIED', false),
     mockUpstreams: flag('MOCK_UPSTREAMS', false),
