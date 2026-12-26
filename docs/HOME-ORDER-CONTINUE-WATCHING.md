@@ -40,3 +40,7 @@ The SDK/action tests intercept real SDK HTTP requests against an in-memory two-u
 ## Deployment state
 
 The NAS/public Community release remains unchanged. Root backlog documents retain their pre-existing uncommitted saved ideas. No reporting data, reporting retention, media files or download-manager settings were changed.
+
+## Rows are ordered before they reach the page (2026-12-26)
+
+The rows used to be moved after they were filled. Jellyfin's old custom-element code treats a moved row as removed and added again, so each row set up its left/right buttons twice. When the button file loaded slowly this crashed with `addScrollEventListener is not a function`, and the next page opened (Shows, Movies, Live TV) showed only that error. `loadSections` now orders the empty rows off the page and puts them on it once. Keep it that way: never move a filled home row.
