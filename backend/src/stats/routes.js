@@ -55,6 +55,7 @@ export function registerStats(app, store, upstreams, config, { onSessions = () =
     app.addHook('onReady', async () => {
         if (!enabled || interval <= 0) return;
         const every = (fn, ms) => { const t = setInterval(fn, ms); t.unref(); timers.push(t); };
+        for (const id of stats.itemsWithoutWidth()) metadata.queue(id);
         collector.start(interval);
         every(guard(() => metadata.tick(), 'metadata flush'), MINUTE);
         const refresh = guard(() => metadata.refreshLibrary(), 'library refresh');

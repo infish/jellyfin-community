@@ -17,9 +17,9 @@ are ignored.
 - The "When people watch" heat map spreads each play's watch time over the
   3-hour slots it covered, assuming one sitting from when it started.
 - The "Averages" card (overview, and per viewer) follows the date range:
-  - Watch time per day divides by every day in the range (for "All time",
-    days since the first play); "per day with watching" only by days that
-    had a play. "Per person" divides by active viewers.
+  - Watch time per day divides by every day in the range that stats cover
+    (for "All time", days since the first play); "per day with watching" only
+    by days that had a play. "Per person" divides by active viewers.
   - A sitting is one person's plays back to back: the next play starts
     within 30 minutes of the previous one ending. Sitting length is the
     watch time in it; episodes per sitting counts only sittings with episodes.
@@ -31,6 +31,13 @@ are ignored.
     after stats began whose first counted play falls in the range.
   - Longest daily streak is the most calendar days in a row with a play
     (overview: anyone, plus the best single person).
+- The change against the previous period is shown only once stats cover that
+  whole period.
+- Resolution goes by width as well as height, so a widescreen 1920x800 film
+  counts as 1080p. A transcode counts at the size it was sent in.
+- "Never watched" leaves out titles any user has played, started or marked as
+  watched in Jellyfin, including before stats began. It is updated daily and
+  when the community service starts.
 
 ## Setup
 

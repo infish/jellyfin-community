@@ -17,10 +17,12 @@ const setup = (responses, { key = 'k"ey\\1', t = { v: 1_000_000_000 } } = {}) =>
     const md = new StatsMetadata({ stats, json, jellyfinUrl: 'http://jf', apiKey: () => key, now: () => t.v, log: e => logs.push(e) });
     return { db, stats, calls, md, t, logs };
 };
+// Answers for a refresh where nobody has watched anything: no users, and the library from `items`.
+const library = items => url => url.endsWith('/Users') ? [] : typeof items === 'function' ? items(url) : { Items: items };
 const movie = (o = {}) => ({
     Id: 'a1', Type: 'Movie', Name: 'Film', ProductionYear: 2020, RunTimeTicks: 72_000_000_000, DateCreated: '2021-01-02T03:04:05.0000000Z',
     Genres: ['Drama', 'Sci-Fi'], Studios: [{ Name: 'S1' }, { Name: 'S2' }],
-    MediaSources: [{ Size: 100, MediaStreams: [{ Type: 'Audio', Codec: 'aac' }, { Type: 'Video', Height: 1080, Codec: 'h264' }] }, { Size: 50 }],
+    MediaSources: [{ Size: 100, MediaStreams: [{ Type: 'Audio', Codec: 'aac' }, { Type: 'Video', Height: 800, Width: 1920, Codec: 'h264' }] }, { Size: 50 }],
     People: [...Array.from({ length: 20 }, (_, i) => ({ Id: `act${i}`, Name: `Actor ${i}`, Type: 'Actor' })), { Id: 'd1', Name: 'Dir', Type: 'Director' }, { Id: 'w1', Name: 'Wri', Type: 'Writer' }, { Id: 'p9', Name: 'Prod', Type: 'Producer' }],
     ...o,
 });
@@ -33,7 +35,7 @@ test('flush maps genres, people, height and size', async () => {
     assert.equal(calls[0].options.headers.Authorization, 'MediaBrowser Client="Jellyfin Community", Device="Analytics", DeviceId="community-analytics", Version="0.1.0", Token="key1"');
     const i = db.prepare('SELECT * FROM stat_items WHERE item_id=?').get('a1');
     assert.equal(i.type, 'Movie'); assert.equal(i.year, 2020); assert.equal(i.runtime_ms, 7_200_000); assert.equal(i.size_bytes, 150);
-    assert.equal(i.video_height, 1080); assert.equal(i.video_codec, 'h264'); assert.equal(i.date_added, Date.parse('2021-01-02T03:04:05.0000000Z'));
+    assert.equal(i.video_height, 800); assert.equal(i.video_width, 1920); assert.equal(i.video_codec, 'h264'); assert.equal(i.date_added, Date.parse('2021-01-02T03:04:05.0000000Z'));
     assert.deepEqual(JSON.parse(i.studios), ['S1', 'S2']); assert.equal(i.fetched_at, 1_000_000_000);
     assert.deepEqual(db.prepare('SELECT genre FROM stat_item_genres WHERE item_id=? ORDER BY genre').all('a1').map(r => r.genre), ['Drama', 'Sci-Fi']);
     const people = db.prepare('SELECT * FROM stat_item_people WHERE item_id=?').all('a1');
@@ -73,10 +75,10 @@ test('missing item keeps existing row', async () => {
 
 test('refreshLibrary pages until fewer than 500 items', async () => {
     const page = n => ({ Items: Array.from({ length: n }, (_, i) => ({ Id: `m${n}-${i}`, Type: 'Movie', Name: 'N', DateCreated: '2020-01-01T00:00:00Z', MediaSources: [{ Size: 10 }, { Size: 5 }] })) });
-    const r = setup((url, n) => n === 1 ? page(500) : page(3));
+    const r = setup(library(url => url.includes('StartIndex=0') ? page(500) : page(3)));
     await r.md.refreshLibrary();
-    assert.equal(r.calls.length, 2);
-    assert.equal(r.calls[0].url, 'http://jf/Items?Recursive=true&IncludeItemTypes=Movie,Episode&Fields=DateCreated,MediaSources&EnableImages=false&StartIndex=0&Limit=500');
+    assert.equal(r.calls.length, 3);
+    assert.equal(r.calls[0].url, 'http://jf/Items?Recursive=true&IncludeItemTypes=Movie,Episode&CollapseBoxSetItems=false&Fields=DateCreated,MediaSources&EnableImages=false&StartIndex=0&Limit=500');
     assert.ok(r.calls[1].url.includes('StartIndex=500'));
     const rows = r.db.prepare('SELECT * FROM stat_library').all();
     assert.equal(rows.length, 503); assert.equal(rows[0].size_bytes, 15);
@@ -105,21 +107,40 @@ test('failures are logged and recorded; success records the library refresh time
     const f = setup(() => new Error('down'));
     f.md.queue('x'); await f.md.flush(); await f.md.refreshLibrary();
     assert.equal(f.logs.length, 2); assert.equal(f.md.lastError.message, 'down'); assert.equal(f.md.lastError.at, 1_000_000_000); assert.equal(f.md.lastLibraryRefreshAt, null);
-    const ok = setup({ Items: [] });
+    const ok = setup(library([]));
     ok.t.v += 5; await ok.md.refreshLibrary();
     assert.equal(ok.md.lastLibraryRefreshAt, 1_000_000_005); assert.equal(ok.md.lastError, null);
 });
 
 test('tick retries an empty library on every flush tick and stops once it has rows', async () => {
-    const r = setup((url, n) => n === 1 ? new Error('boom') : { Items: [{ Id: 'm1', Type: 'Movie', Name: 'N' }] });
+    const r = setup((url, n) => n === 1 ? new Error('boom') : library([{ Id: 'm1', Type: 'Movie', Name: 'N' }])(url));
     await r.md.tick(); assert.equal(r.calls.length, 1); assert.equal(r.md.lastLibraryRefreshAt, null);
-    await r.md.tick(); assert.equal(r.calls.length, 2); assert.equal(r.md.lastLibraryRefreshAt, 1_000_000_000);
-    await r.md.tick(); assert.equal(r.calls.length, 2);
+    await r.md.tick(); assert.equal(r.calls.length, 3); assert.equal(r.md.lastLibraryRefreshAt, 1_000_000_000);
+    await r.md.tick(); assert.equal(r.calls.length, 3);
     const none = setup({ Items: [] }, { key: '' }); await none.md.tick(); assert.equal(none.calls.length, 0);
 });
 
 test('library rows keep the series name', async () => {
-    const r = setup({ Items: [{ Id: 'e1', Type: 'Episode', Name: 'Ep', SeriesId: 'sr1', SeriesName: 'Show' }] });
+    const r = setup(library([{ Id: 'e1', Type: 'Episode', Name: 'Ep', SeriesId: 'sr1', SeriesName: 'Show' }]));
     await r.md.refreshLibrary();
     assert.equal(r.db.prepare('SELECT series_name FROM stat_library').get().series_name, 'Show');
+});
+
+test('refreshLibrary marks what any user has played or started in Jellyfin', async () => {
+    const answers = new Map([['u1 IsPlayed', ['m1']], ['u2 IsResumable', ['m2']]]);
+    const respond = url => {
+        if (url.endsWith('/Users')) return [{ Id: 'u1' }, { Id: 'u2' }];
+        const query = new URL(url).searchParams;
+        assert.equal(query.get('CollapseBoxSetItems'), 'false');
+        const ids = query.has('userId') ? answers.get(`${query.get('userId')} ${query.get('Filters')}`) ?? [] : ['m1', 'm2', 'm3'];
+        return { Items: ids.map(Id => ({ Id, Type: 'Movie', Name: Id })) };
+    };
+    const r = setup(respond);
+    await r.md.refreshLibrary();
+    assert.deepEqual(r.db.prepare('SELECT item_id, ever_played FROM stat_library ORDER BY item_id').all().map(x => [x.item_id, x.ever_played]), [['m1', 1], ['m2', 1], ['m3', 0]]);
+    // A failing history request keeps the previous snapshot instead of calling everything unwatched.
+    const f = setup(url => url.includes('userId=u2') ? new Error('down') : respond(url));
+    f.db.exec("INSERT INTO stat_library(item_id, ever_played) VALUES ('keep', 1)");
+    await f.md.refreshLibrary();
+    assert.deepEqual(f.db.prepare('SELECT item_id FROM stat_library').all().map(x => x.item_id), ['keep']);
 });

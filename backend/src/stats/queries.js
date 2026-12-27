@@ -7,6 +7,12 @@ const byDesc = (a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0]))
 const rank = (map, n = Infinity) => [...map].sort(byDesc).slice(0, n);
 const add = (m, k, v) => m.set(k, (m.get(k) ?? 0) + v);
 const share = (map, total, key) => rank(map).map(([k, v]) => ({ [key]: k, pct: pct(v, total) }));
+// Resolution group of a play. Widescreen films have fewer lines (1920x800 is still 1080p), so the width counts too: it comes from
+// the item's own shape, scaled to the height that was played (a transcode can be smaller than the file).
+const resolutionOf = r => {
+    const width = r.itemWidth && r.itemHeight ? r.height * r.itemWidth / r.itemHeight : 0, reaches = (w, h) => width >= w || r.height >= h;
+    return reaches(3000, 2000) ? '4K' : reaches(1800, 1000) ? '1080p' : reaches(1200, 700) ? '720p' : 'SD';
+};
 const group = (rows, f) => { const m = new Map(); for (const r of rows) { const k = f(r); if (!m.has(k)) m.set(k, []); m.get(k).push(r); } return m; };
 const tot = m => [...m.values()].reduce((a, b) => a + b, 0);
 const distinct = (rows, f) => new Set(rows.map(f)).size;
@@ -69,7 +75,7 @@ export class StatsQueries {
 
     // Counted plays started in [from, to), joined with item metadata, normalised for aggregation.
     plays(from, to = Infinity, userId = null, withGenres = true) {
-        const rows = this.db.prepare(`SELECT p.*, i.type, i.name AS iname, i.series_id, i.series_name, COALESCE(i.year, sr.year) AS year, i.video_height AS iheight
+        const rows = this.db.prepare(`SELECT p.*, i.type, i.name AS iname, i.series_id, i.series_name, COALESCE(i.year, sr.year) AS year, i.video_height AS iheight, i.video_width AS iwidth
             FROM stat_plays p LEFT JOIN stat_items i ON i.item_id = p.item_id LEFT JOIN stat_items sr ON sr.item_id = i.series_id AND i.type = 'Episode'
             WHERE p.started_at >= ? AND p.started_at < ? AND p.watched_ms >= ? AND (? IS NULL OR p.user_id = ?) ORDER BY p.started_at, p.id`)
             .all(from, Number.isFinite(to) ? to : Number.MAX_SAFE_INTEGER, MIN_WATCH_MS, userId, userId);
@@ -81,7 +87,7 @@ export class StatsQueries {
                 title: episode ? (r.series_name ?? r.iname ?? 'Unknown title') : (r.iname ?? 'Unknown title'), type: r.type ? (episode ? 'Series' : r.type) : null,
                 episode, startedAt: r.started_at, endAt: r.ended_at ?? r.last_seen_at, watchMs: r.watched_ms, runtimeMs: rt, progress: rt ? Math.min(1, r.max_position_ms / rt) : 0,
                 finished: rt > 0 && r.max_position_ms >= 0.9 * rt, method: r.play_method, reasons: JSON.parse(r.transcode_reasons || '[]'),
-                height: r.video_height ?? r.iheight ?? null, audio: r.audio_language, subtitle: r.subtitle_language, device: r.device, year: r.year,
+                height: r.video_height ?? r.iheight ?? null, itemHeight: r.iheight, itemWidth: r.iwidth, audio: r.audio_language, subtitle: r.subtitle_language, device: r.device, year: r.year,
                 genres: genresOf(r) };
         });
     }
@@ -100,9 +106,13 @@ export class StatsQueries {
         return this.db.prepare('SELECT COALESCE(SUM(watched_ms), 0) AS s FROM stat_plays WHERE watched_ms >= ? AND started_at >= ? AND started_at < ?').get(MIN_WATCH_MS, from, to).s;
     }
 
+    // When the first play was recorded, or null.
+    since() { return this.db.prepare('SELECT MIN(started_at) AS t FROM stat_plays').get().t; }
+
+    // Watch time in the equally long period before the range, or null when stats don't cover all of it.
     previousWatchMs(range) {
-        const { now, start } = this.window(range);
-        return range === 'all' ? null : this.watchSum(start - (now - start), start);
+        const { now, start } = this.window(range), from = start - (now - start), since = this.since();
+        return range === 'all' || since == null || since > from ? null : this.watchSum(from, start);
     }
 
     genreMs(rows) { const m = new Map(); for (const r of rows) for (const g of r.genres) add(m, g, r.watchMs); return m; }
@@ -125,17 +135,18 @@ export class StatsQueries {
         return rank(ms, n).map(([name, watchMs]) => ({ name, watchMs, titles: titles.get(name).size }));
     }
 
-    // Days covered by the range: its length so far, or since the first given play for 'all' (at least one day).
-    rangeDays(range, rows) {
-        const { now, start } = this.window(range), from = range === 'all' ? rows[0]?.startedAt ?? now : start;
-        return Math.max(1, (now - from) / DAY);
+    // Days covered by the range: its length so far, not counting time before stats began, or since the first given play for 'all'.
+    // Never less than the days that had a play, so the average per day can't exceed the one per day with watching.
+    rangeDays(range, rows, activeDays) {
+        const { now, start } = this.window(range), from = range === 'all' ? rows[0]?.startedAt ?? now : Math.max(start, this.since() ?? now);
+        return Math.max(1, activeDays, (now - from) / DAY);
     }
 
     averages(range, rows) {
         const total = sum(rows), viewers = distinct(rows, r => r.userId), activeDays = distinct(rows, r => dayKey(r.startedAt)), sittings = sittingsOf(rows);
         const showSittings = sittings.map(x => x.plays.filter(r => r.episode).length).filter(Boolean);
         return {
-            perDayMs: Math.round(total / this.rangeDays(range, rows)), perViewerMs: viewers ? Math.round(total / viewers) : null,
+            perDayMs: Math.round(total / this.rangeDays(range, rows, activeDays)), perViewerMs: viewers ? Math.round(total / viewers) : null,
             perActiveDayMs: activeDays ? Math.round(total / activeDays) : null, activeDays,
             sittingMs: sittings.length ? Math.round(mean(sittings.map(x => sum(x.plays)))) : null, sittings: sittings.length,
             episodesPerSitting: round1(mean(showSittings)),
@@ -174,7 +185,7 @@ export class StatsQueries {
             viewers: distinct(rs, r => r.userId), finishedPct: pct(rs.filter(r => r.finished).length, rs.length) }));
         const resolution = { '4K': 0, '1080p': 0, '720p': 0, SD: 0 }, playMethod = { DirectPlay: 0, DirectStream: 0, Transcode: 0 }, devices = new Map();
         for (const r of rows) {
-            if (r.height != null) resolution[r.height >= 2000 ? '4K' : r.height >= 1000 ? '1080p' : r.height >= 700 ? '720p' : 'SD'] += r.watchMs;
+            if (r.height != null) resolution[resolutionOf(r)] += r.watchMs;
             if (r.method in playMethod) playMethod[r.method] += r.watchMs;
             if (r.device) add(devices, r.device, r.watchMs);
         }
@@ -195,11 +206,12 @@ export class StatsQueries {
     insights(range) {
         const { start } = this.window(range), rows = this.plays(start, Infinity, null, false), seen = new Set(rows.map(r => r.itemId));
         // Library counts are per title: a movie, or a series (all of its episodes together).
+        // "Never watched" also asks Jellyfin's own history, which is older than our plays.
         const played = new Set(this.db.prepare('SELECT DISTINCT item_id AS k FROM stat_plays WHERE watched_ms >= ?').all(MIN_WATCH_MS).map(r => r.k));
-        const lib = [...group(this.db.prepare('SELECT item_id, type, name, series_id, series_name, date_added, size_bytes FROM stat_library').all(), l => l.type === 'Episode' && l.series_id ? l.series_id : l.item_id)]
+        const lib = [...group(this.db.prepare('SELECT item_id, type, name, series_id, series_name, date_added, size_bytes, ever_played FROM stat_library').all(), l => l.type === 'Episode' && l.series_id ? l.series_id : l.item_id)]
             .map(([key, ls]) => { const sized = ls.filter(l => l.size_bytes != null), series = ls[0].type === 'Episode' && ls[0].series_id;
                 return { key, name: series ? (ls.find(l => l.series_name)?.series_name ?? ls[0].name) : ls[0].name, size_bytes: sized.length ? sized.reduce((a, l) => a + l.size_bytes, 0) : null,
-                    anyAdded: ls.some(l => l.date_added != null && l.date_added >= start), played: ls.some(l => played.has(l.item_id)), seen: ls.some(l => seen.has(l.item_id)) }; });
+                    anyAdded: ls.some(l => l.date_added != null && l.date_added >= start), played: ls.some(l => l.ever_played || played.has(l.item_id)), seen: ls.some(l => seen.has(l.item_id)) }; });
         const never = lib.filter(l => !l.played), added = lib.filter(l => l.anyAdded);
         const givenUp = [...group(rows, r => r.key)].filter(([, rs]) => distinct(rs, r => r.userId) >= 2 && rs.every(r => r.progress <= 0.3)).map(([itemId, rs]) => ({ itemId, name: rs.at(-1).title }));
         // A series is "started" in range when it has no counted episode play before the range; its in-range plays then cover the last 14 days.
