@@ -32,10 +32,11 @@ export class CzechTitles {
         return this.json(`${this.url}${path}`, { ...options, headers: { ...options.headers, Authorization } }, timeoutMs);
     }
 
+    // Without CollapseBoxSetItems=false Jellyfin lists a collection instead of the titles in it.
     async library() {
         const items = [];
         for (let start = 0; ; start += PAGE) {
-            const page = (await this.jellyfin(`/Items?Recursive=true&IncludeItemTypes=Movie,Series&Fields=ProviderIds,OriginalLanguage,Settings&EnableImages=false&SortBy=DateCreated,SortName&StartIndex=${start}&Limit=${PAGE}`))?.Items ?? [];
+            const page = (await this.jellyfin(`/Items?Recursive=true&IncludeItemTypes=Movie,Series&CollapseBoxSetItems=false&Fields=ProviderIds,OriginalLanguage,Settings&EnableImages=false&SortBy=DateCreated,SortName&StartIndex=${start}&Limit=${PAGE}`))?.Items ?? [];
             items.push(...page);
             if (page.length < PAGE) return items;
         }

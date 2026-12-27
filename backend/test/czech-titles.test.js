@@ -26,8 +26,10 @@ function setup(items, { tmdb = {}, tmdbToken = 'token', key = 'key', db = new Da
         if (url.pathname === '/Users') return [{ Id: 'viewer', Policy: {} }, { Id: 'admin', Policy: { IsAdministrator: true } }];
         if (url.pathname === '/Items') {
             const start = Number(url.searchParams.get('StartIndex')), limit = Number(url.searchParams.get('Limit'));
+            // Jellyfin shows a collection instead of the titles in it, unless told not to.
+            const listed = [...library.values()].filter(item => !item.inCollection || url.searchParams.get('CollapseBoxSetItems') === 'false');
             // The list leaves most fields out, like Jellyfin does.
-            return { Items: [...library.values()].slice(start, start + limit).map(({ Overview, ...item }) => item) };
+            return { Items: listed.slice(start, start + limit).map(({ Overview, ...item }) => item) };
         }
         const [, , id, action] = url.pathname.split('/');
         if (action === 'Refresh') { state.refreshed.push({ id, ...Object.fromEntries(url.searchParams) }); return null; }
@@ -47,6 +49,12 @@ test('a Czech title is switched to Czech and refreshed with new texts and pictur
     assert.deepEqual(state.saved[0], film('kolya', { OriginalLanguage: 'cs', PreferredMetadataLanguage: 'cs', PreferredMetadataCountryCode: 'CZ' }));
     assert.deepEqual(state.refreshed, [{ id: 'kolya', metadataRefreshMode: 'FullRefresh', imageRefreshMode: 'FullRefresh', replaceAllMetadata: 'true', replaceAllImages: 'true' }]);
     assert.deepEqual(state.lookups, []);
+});
+
+test('titles in a collection are found too', async () => {
+    const { titles, state } = setup([film('kolya', { OriginalLanguage: 'cs', inCollection: true })]);
+    await titles.run();
+    assert.deepEqual(state.refreshed.map(r => r.id), ['kolya']);
 });
 
 test('genres stay in English, so the genre lists do not split in two', async () => {
