@@ -86,10 +86,11 @@ test('year range starts on 1 January local time', () => {
     const now = new Date(2026, 2, 1, 12).getTime();
     const s = new StatsStore(new DatabaseSync(':memory:'), () => now);
     const q = new StatsQueries(s.db, () => now);
+    s.upsertOpenPlay(play({ startedAt: new Date(2025, 9, 1).getTime() }));
     s.upsertOpenPlay(play({ startedAt: new Date(2025, 11, 31, 23, 30).getTime() }));
     s.upsertOpenPlay(play({ startedAt: new Date(2026, 0, 1, 0, 30).getTime() }));
     assert.equal(q.overview('year').totals.plays, 1);
-    assert.equal(q.overview('all').totals.plays, 2);
+    assert.equal(q.overview('all').totals.plays, 3);
     assert.equal(q.overview('year').previousWatchMs, 60 * MIN);
 });
 
@@ -273,6 +274,7 @@ test('averages: per day, per viewer, per active day, sittings, episodes per sitt
     s.upsertItem({ itemId: 'm1', type: 'Movie', name: 'Heat' });
     s.upsertItem({ itemId: 'e1', type: 'Episode', name: 'A', seriesId: 'sr1', seriesName: 'Show' });
     s.upsertItem({ itemId: 'e2', type: 'Episode', name: 'B', seriesId: 'sr1', seriesName: 'Show' });
+    add({ itemId: 'm1', startedAt: at(20) }); // stats began before the range
     // Ann, 2 days ago: two episodes back to back (one sitting), starting 22:00 and 22:50.
     add({ itemId: 'e1', startedAt: at(2, 22), lastSeenAt: at(2, 22) + 45 * MIN, watchedMs: 45 * MIN, maxPositionMs: 50 * MIN, runtimeMs: 50 * MIN });
     add({ itemId: 'e2', startedAt: at(2, 22) + 50 * MIN, lastSeenAt: at(2, 23) + 30 * MIN, watchedMs: 15 * MIN, maxPositionMs: 25 * MIN, runtimeMs: 50 * MIN });
@@ -324,4 +326,45 @@ test('longest daily streak, for everyone and the best single person', () => {
     const v = q.viewer('u2', '7d').averages;
     assert.deepEqual(v.streak, { days: 2, from: dk(1), to: dk(0) }); assert.equal(v.personStreak, null);
     assert.equal(setup().q.overview('7d').averages.streak, null);
+});
+
+test('averages and the previous period only use time that stats cover', () => {
+    const { q, add } = setup();
+    add({ startedAt: at(10), watchedMs: 60 * MIN });
+    add({ startedAt: at(5), watchedMs: 40 * MIN });
+    assert.equal(q.overview('30d').averages.perDayMs, 10 * MIN); // 10 days of stats, not 30
+    assert.equal(q.overview('7d').averages.perDayMs, Math.round(40 * MIN / 7));
+    assert.equal(q.overview('7d').previousWatchMs, null); // the 7 days before were only partly covered
+    add({ startedAt: at(15), watchedMs: 5 * MIN });
+    assert.equal(q.overview('7d').previousWatchMs, 60 * MIN);
+});
+
+test('average per day never exceeds the average per day with watching', () => {
+    const { q, add } = setup();
+    for (const [days, hour] of [[2, 20], [1, 12], [0, 8]]) add({ startedAt: at(days, hour), watchedMs: 30 * MIN });
+    const a = q.overview('all').averages;
+    assert.equal(a.activeDays, 3); assert.equal(a.perDayMs, 30 * MIN); assert.equal(a.perActiveDayMs, 30 * MIN);
+});
+
+test('resolution counts widescreen films by width, also when transcoded smaller', () => {
+    const { s, q, add } = setup();
+    const film = (itemId, videoWidth, videoHeight) => s.upsertItem({ itemId, type: 'Movie', name: itemId, videoWidth, videoHeight });
+    film('wide', 1920, 800); film('wide4k', 3840, 1600); film('old', 1480, 1080); film('wide720', 1280, 536);
+    add({ itemId: 'wide', videoHeight: 800, watchedMs: 10 * MIN });
+    add({ itemId: 'wide', videoHeight: 534, watchedMs: 20 * MIN }); // transcoded to 1280 wide
+    add({ itemId: 'wide4k', videoHeight: 1600, watchedMs: 30 * MIN });
+    add({ itemId: 'old', videoHeight: 1080, watchedMs: 40 * MIN });
+    add({ itemId: 'wide720', videoHeight: 536, watchedMs: 50 * MIN });
+    add({ itemId: 'unknown', videoHeight: 480, watchedMs: 60 * MIN });
+    assert.deepEqual(q.overview('7d').resolution, { '4K': 30 * MIN, '1080p': 50 * MIN, '720p': 70 * MIN, SD: 60 * MIN });
+});
+
+test('never watched leaves out titles Jellyfin itself knows were played', () => {
+    const { s, q } = setup();
+    const row = (itemId, o = {}) => ({ itemId, type: 'Movie', name: itemId, ...o });
+    const episode = (itemId, seriesName, o) => row(itemId, { type: 'Episode', seriesId: `id-${seriesName}`, seriesName, ...o });
+    s.replaceLibrary([row('seen', { everPlayed: true }), row('unseen'), episode('a1', 'A', { everPlayed: true }), episode('a2', 'A'), episode('b1', 'B')]);
+    const { neverWatched } = q.insights('all');
+    assert.equal(neverWatched.total, 4);
+    assert.deepEqual(neverWatched.biggest.map(x => x.name).sort(), ['B', 'unseen']);
 });

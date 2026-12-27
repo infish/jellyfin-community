@@ -59,3 +59,19 @@ test('replaceLibrary replaces the whole table', () => {
     const rows = s.db.prepare('SELECT item_id, seen_at FROM stat_library').all();
     assert.deepEqual(rows.map(r => [r.item_id, r.seen_at]), [['b', 77]]);
 });
+
+test('an older database gets the new columns and refetches items without a width', () => {
+    const db = new DatabaseSync(':memory:');
+    let s = new StatsStore(db, () => 100000);
+    s.upsertItem({ itemId: 'm1', type: 'Movie', name: 'M', videoHeight: 800, videoWidth: 1920 });
+    s.replaceLibrary([{ itemId: 'm1' }]);
+    db.exec('ALTER TABLE stat_items DROP COLUMN video_width; ALTER TABLE stat_library DROP COLUMN ever_played');
+    s = new StatsStore(db, () => 100000);
+    assert.deepEqual(s.itemsWithoutWidth(), ['m1']);
+    assert.equal(s.itemFetchedAt('m1'), null);
+    assert.equal(db.prepare('SELECT ever_played FROM stat_library').get().ever_played, 0);
+    s.upsertItem({ itemId: 'm1', type: 'Movie', name: 'M', videoHeight: 800, videoWidth: 1920 });
+    s = new StatsStore(db, () => 100000);
+    assert.deepEqual(s.itemsWithoutWidth(), []);
+    assert.equal(s.itemFetchedAt('m1'), 100000);
+});

@@ -34,7 +34,7 @@ export class StatsStore {
                 item_id TEXT PRIMARY KEY,
                 type TEXT, name TEXT, series_id TEXT, series_name TEXT,
                 season INTEGER, episode INTEGER, year INTEGER, runtime_ms INTEGER,
-                date_added INTEGER, size_bytes INTEGER, video_height INTEGER, video_codec TEXT,
+                date_added INTEGER, size_bytes INTEGER, video_height INTEGER, video_width INTEGER, video_codec TEXT,
                 studios TEXT NOT NULL DEFAULT '[]',
                 fetched_at INTEGER
             );
@@ -50,11 +50,16 @@ export class StatsStore {
             CREATE TABLE IF NOT EXISTS stat_library(
                 item_id TEXT PRIMARY KEY,
                 type TEXT, name TEXT, series_id TEXT, series_name TEXT,
-                date_added INTEGER, size_bytes INTEGER, seen_at INTEGER
+                date_added INTEGER, size_bytes INTEGER, seen_at INTEGER,
+                ever_played INTEGER NOT NULL DEFAULT 0
             );
             INSERT OR IGNORE INTO migrations(version, applied_at) VALUES (20, datetime('now'));
         `);
-        if (!this.db.prepare('PRAGMA table_info(stat_library)').all().some(c => c.name === 'series_name')) this.db.exec('ALTER TABLE stat_library ADD COLUMN series_name TEXT');
+        const missing = (table, column) => !this.db.prepare(`PRAGMA table_info(${table})`).all().some(c => c.name === column);
+        if (missing('stat_library', 'series_name')) this.db.exec('ALTER TABLE stat_library ADD COLUMN series_name TEXT');
+        if (missing('stat_library', 'ever_played')) this.db.exec('ALTER TABLE stat_library ADD COLUMN ever_played INTEGER NOT NULL DEFAULT 0');
+        // Clearing fetched_at lets the items saved without a width be fetched again right away (see itemsWithoutWidth).
+        if (missing('stat_items', 'video_width')) this.db.exec('ALTER TABLE stat_items ADD COLUMN video_width INTEGER; UPDATE stat_items SET fetched_at = NULL');
     }
 
     tx(fn) {
@@ -94,9 +99,9 @@ export class StatsStore {
 
     upsertItem(i, genres = [], people = []) {
         this.tx(() => {
-            this.db.prepare(`INSERT OR REPLACE INTO stat_items(item_id,type,name,series_id,series_name,season,episode,year,runtime_ms,date_added,size_bytes,video_height,video_codec,studios,fetched_at)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(i.itemId, i.type ?? null, i.name ?? null, i.seriesId ?? null, i.seriesName ?? null, i.season ?? null,
-                i.episode ?? null, i.year ?? null, i.runtimeMs ?? null, i.dateAdded ?? null, i.sizeBytes ?? null, i.videoHeight ?? null, i.videoCodec ?? null,
+            this.db.prepare(`INSERT OR REPLACE INTO stat_items(item_id,type,name,series_id,series_name,season,episode,year,runtime_ms,date_added,size_bytes,video_height,video_width,video_codec,studios,fetched_at)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(i.itemId, i.type ?? null, i.name ?? null, i.seriesId ?? null, i.seriesName ?? null, i.season ?? null,
+                i.episode ?? null, i.year ?? null, i.runtimeMs ?? null, i.dateAdded ?? null, i.sizeBytes ?? null, i.videoHeight ?? null, i.videoWidth ?? null, i.videoCodec ?? null,
                 JSON.stringify(i.studios ?? []), i.fetchedAt ?? this.now());
             this.db.prepare('DELETE FROM stat_item_genres WHERE item_id=?').run(i.itemId);
             this.db.prepare('DELETE FROM stat_item_people WHERE item_id=?').run(i.itemId);
@@ -107,6 +112,10 @@ export class StatsStore {
         });
     }
 
+    itemsWithoutWidth() {
+        return this.db.prepare('SELECT item_id FROM stat_items WHERE video_height IS NOT NULL AND video_width IS NULL').all().map(r => r.item_id);
+    }
+
     itemFetchedAt(itemId) {
         return this.db.prepare('SELECT fetched_at FROM stat_items WHERE item_id=?').get(itemId)?.fetched_at ?? null;
     }
@@ -115,8 +124,8 @@ export class StatsStore {
         const seen = this.now();
         this.tx(() => {
             this.db.exec('DELETE FROM stat_library');
-            const ins = this.db.prepare('INSERT OR REPLACE INTO stat_library(item_id,type,name,series_id,series_name,date_added,size_bytes,seen_at) VALUES (?,?,?,?,?,?,?,?)');
-            for (const r of rows) ins.run(r.itemId, r.type ?? null, r.name ?? null, r.seriesId ?? null, r.seriesName ?? null, r.dateAdded ?? null, r.sizeBytes ?? null, seen);
+            const ins = this.db.prepare('INSERT OR REPLACE INTO stat_library(item_id,type,name,series_id,series_name,date_added,size_bytes,seen_at,ever_played) VALUES (?,?,?,?,?,?,?,?,?)');
+            for (const r of rows) ins.run(r.itemId, r.type ?? null, r.name ?? null, r.seriesId ?? null, r.seriesName ?? null, r.dateAdded ?? null, r.sizeBytes ?? null, seen, r.everPlayed ? 1 : 0);
         });
     }
 }

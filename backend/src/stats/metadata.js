@@ -33,7 +33,7 @@ export class StatsMetadata {
             itemId: it.Id, type: it.Type ?? null, name: it.Name ?? null, seriesId: it.SeriesId ?? null, seriesName: it.SeriesName ?? null,
             season: it.ParentIndexNumber ?? null, episode: it.IndexNumber ?? null, year: it.ProductionYear ?? null,
             runtimeMs: Number.isFinite(it.RunTimeTicks) ? Math.round(it.RunTimeTicks / 10000) : null, dateAdded: added(it), sizeBytes: sizeOf(it),
-            videoHeight: video?.Height ?? null, videoCodec: video?.Codec ?? null, studios: (it.Studios ?? []).map(s => s.Name).filter(Boolean), fetchedAt: this.now(),
+            videoHeight: video?.Height ?? null, videoWidth: video?.Width ?? null, videoCodec: video?.Codec ?? null, studios: (it.Studios ?? []).map(s => s.Name).filter(Boolean), fetchedAt: this.now(),
         };
         let actors = 0;
         const people = [];
@@ -65,16 +65,33 @@ export class StatsMetadata {
         this.lastError = null;
     }
 
+    // Every movie and episode matching the query, page by page.
+    // Without CollapseBoxSetItems=false Jellyfin lists a collection instead of the movies in it.
+    async items(query) {
+        const all = [];
+        for (let start = 0; ; start += PAGE) {
+            const data = await this.json(`${this.url}/Items?Recursive=true&IncludeItemTypes=Movie,Episode&CollapseBoxSetItems=false&${query}&EnableImages=false&StartIndex=${start}&Limit=${PAGE}`, { headers: this.headers() });
+            const page = data?.Items ?? [];
+            all.push(...page);
+            if (page.length < PAGE) return all;
+        }
+    }
+
+    // Ids of everything any user has played or started, from Jellyfin's own watch history (it goes back further than our plays).
+    async everPlayed() {
+        const ids = new Set();
+        for (const user of await this.json(`${this.url}/Users`, { headers: this.headers() }) ?? [])
+            for (const filter of ['IsPlayed', 'IsResumable'])
+                for (const it of await this.items(`userId=${user.Id}&Filters=${filter}&EnableUserData=false`)) ids.add(it.Id);
+        return ids;
+    }
+
     async refreshLibrary() {
         if (!this.apiKey()) return;
-        const rows = [];
+        let rows;
         try {
-            for (let start = 0; ; start += PAGE) {
-                const data = await this.json(`${this.url}/Items?Recursive=true&IncludeItemTypes=Movie,Episode&Fields=DateCreated,MediaSources&EnableImages=false&StartIndex=${start}&Limit=${PAGE}`, { headers: this.headers() });
-                const items = data?.Items ?? [];
-                for (const it of items) rows.push({ itemId: it.Id, type: it.Type ?? null, name: it.Name ?? null, seriesId: it.SeriesId ?? null, seriesName: it.SeriesName ?? null, dateAdded: added(it), sizeBytes: sizeOf(it) });
-                if (items.length < PAGE) break;
-            }
+            const items = await this.items('Fields=DateCreated,MediaSources'), played = await this.everPlayed();
+            rows = items.map(it => ({ itemId: it.Id, type: it.Type ?? null, name: it.Name ?? null, seriesId: it.SeriesId ?? null, seriesName: it.SeriesName ?? null, dateAdded: added(it), sizeBytes: sizeOf(it), everPlayed: played.has(it.Id) }));
         } catch (err) { this.fail(err); return; }
         this.stats.replaceLibrary(rows);
         this.lastLibraryRefreshAt = this.now(); this.lastError = null;
