@@ -28,6 +28,7 @@ export const config = {
     statsEnabled: flag('STATS_ENABLED', true),
     statsPollIntervalMs: 10_000,
     czechTitlesEnabled: flag('CZECH_TITLES_ENABLED', true),
+    czechCollectionsEnabled: flag('CZECH_COLLECTIONS_ENABLED', true),
     czechTitlesIntervalMs: 10 * 60_000,
     tmdbReadToken: process.env.TMDB_READ_TOKEN || '',
     liveCompatibilityVerified: flag('LIVE_COMPAT_VERIFIED', false),

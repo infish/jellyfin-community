@@ -179,14 +179,14 @@ test('Jellyfin answers edits with an empty 204', async () => {
     assert.equal(await upstreams.json(`${JF}/Items/a`, { method: 'POST' }), null);
 });
 
-test('the server runs the check on start, unless it is turned off', async () => {
-    for (const czechTitlesEnabled of [true, false]) {
+test('the server runs the checks on start, unless they are turned off', async () => {
+    for (const [czechTitlesEnabled, czechCollectionsEnabled, expected] of [[true, false, ['/Items']], [false, true, ['/Users']], [false, false, []]]) {
         const asked = [];
-        const fetch = async url => { asked.push(new URL(url).pathname); return Response.json({ Items: [] }); };
-        const app = buildServer({ fetch, logger: false, config: { databasePath: ':memory:', jellyfinUrl: JF, jellyfinLibraryApiKey: 'key', requestSyncIntervalMs: 0, statsEnabled: false, czechTitlesEnabled, czechTitlesIntervalMs: 60_000 } });
+        const fetch = async url => { asked.push(new URL(url).pathname); return Response.json(asked.at(-1) === '/Users' ? [] : { Items: [] }); };
+        const app = buildServer({ fetch, logger: false, config: { databasePath: ':memory:', jellyfinUrl: JF, jellyfinLibraryApiKey: 'key', requestSyncIntervalMs: 0, statsEnabled: false, czechTitlesEnabled, czechCollectionsEnabled, czechTitlesIntervalMs: 60_000 } });
         await app.ready();
         await new Promise(resolve => setTimeout(resolve, 20));
         await app.close();
-        assert.deepEqual(asked, czechTitlesEnabled ? ['/Items'] : []);
+        assert.deepEqual(asked, expected);
     }
 });
