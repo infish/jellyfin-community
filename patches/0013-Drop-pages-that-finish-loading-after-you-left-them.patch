@@ -1,0 +1,118 @@
+From: Jellyfin Household Maintainer <maintainer@localhost>
+Subject: [PATCH] Drop pages that finish loading after you left them
+
+Reports, Analytics, Requests and other older pages load in the background.
+Leaving one before it was ready put it on top of the next page.
+---
+ src/components/viewContainer.js               |  7 ++++
+ .../viewManager/ViewManagerPage.tsx           | 40 +++++++++++--------
+ src/components/viewManager/viewManager.js     |  3 +-
+ 3 files changed, 33 insertions(+), 17 deletions(-)
+
+diff --git a/src/components/viewContainer.js b/src/components/viewContainer.js
+index b5509f8b5a3e3a88634d129e34ef3b2856f3c8b7..6057d5f21423e73ad29958c0e163ddcb4c936466 100644
+--- a/src/components/viewContainer.js
++++ b/src/components/viewContainer.js
+@@ -97,6 +97,13 @@ export function loadView(options) {
+         // Timeout for polyfilled CustomElements (webOS 1.2)
+             .then(() => new Promise((resolve) => setTimeout(resolve, 0)))
+             .then(() => {
++                // The user left while this view was being added: never show it, or restore it later.
++                if (options.cancel) {
++                    view.classList.add('hide');
++                    if (allPages[pageIndex] === view) currentUrls[pageIndex] = undefined;
++                    return;
++                }
++
+                 if (onBeforeChange) {
+                     onBeforeChange(view, false, options);
+                 }
+diff --git a/src/components/viewManager/ViewManagerPage.tsx b/src/components/viewManager/ViewManagerPage.tsx
+index 6e879e34ed341dc332a8d7c8bbe1119e503bf2c9..7b90303211ab2fac3112f00a6e5caf538505c9f3 100644
+--- a/src/components/viewManager/ViewManagerPage.tsx
++++ b/src/components/viewManager/ViewManagerPage.tsx
+@@ -27,6 +27,8 @@ interface ViewOptions {
+     autoFocus: boolean
+     fullscreen?: boolean
+     transition?: string
++    /** Set when the user leaves the page, so a late view is not shown on top of the next page. */
++    cancel?: boolean
+     options: {
+         supportsThemeMedia?: boolean
+         enableMediaControl?: boolean
+@@ -68,11 +70,13 @@ const loadView = async (
+ ) => {
+     const [ controllerFactory, viewHtml ] = await importController(appType, controller, view);
+ 
+-    viewManager.loadView({
+-        ...viewOptions,
++    if (viewOptions.cancel) return;
++
++    // Pass on the same object (not a copy) so the view can still be cancelled while it is added.
++    viewManager.loadView(Object.assign(viewOptions, {
+         controllerFactory,
+         view: viewHtml
+-    });
++    }));
+ };
+ 
+ /**
+@@ -93,20 +97,20 @@ const ViewManagerPage: FunctionComponent<ViewManagerPageProps> = ({
+     const navigationType = useNavigationType();
+ 
+     useEffect(() => {
+-        const loadPage = () => {
+-            const viewOptions = {
+-                url: location.pathname + location.search,
+-                type,
+-                state: location.state,
+-                autoFocus: false,
+-                fullscreen: isFullscreen,
+-                transition,
+-                options: {
+-                    supportsThemeMedia: isThemeMediaSupported,
+-                    enableMediaControl: isNowPlayingBarEnabled
+-                }
+-            };
++        const viewOptions: ViewOptions = {
++            url: location.pathname + location.search,
++            type,
++            state: location.state,
++            autoFocus: false,
++            fullscreen: isFullscreen,
++            transition,
++            options: {
++                supportsThemeMedia: isThemeMediaSupported,
++                enableMediaControl: isNowPlayingBarEnabled
++            }
++        };
+ 
++        const loadPage = () => {
+             if (navigationType !== Action.Pop) {
+                 console.debug('[ViewManagerPage] loading view [%s]', view);
+                 return loadView(appType, controller, view, viewOptions);
+@@ -123,6 +127,10 @@ const ViewManagerPage: FunctionComponent<ViewManagerPageProps> = ({
+         };
+ 
+         loadPage();
++
++        return () => {
++            viewOptions.cancel = true;
++        };
+     },
+     // location.state and navigationType are NOT included as dependencies here since dialogs will update state while the current view stays the same
+     // eslint-disable-next-line react-hooks/exhaustive-deps
+diff --git a/src/components/viewManager/viewManager.js b/src/components/viewManager/viewManager.js
+index adb9ca4ce0a3d7a3f4c31b4f75c379e21ff545f3..58177a6012f5b5fe320c6aece19a16b27dd73c11 100644
+--- a/src/components/viewManager/viewManager.js
++++ b/src/components/viewManager/viewManager.js
+@@ -143,7 +143,8 @@ class ViewManager {
+         }
+ 
+         viewContainer.loadView(options).then(function (view) {
+-            onViewChange(view, options);
++            // There is no view when loading was cancelled
++            if (view) onViewChange(view, options);
+         });
+     }
+ 

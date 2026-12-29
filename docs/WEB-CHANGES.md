@@ -27,6 +27,7 @@ in two parts:
    | 0010 Remove from Next Up | `itemContextMenu.js`, home `nextUp.ts`, `tvrecommended.html`, `list.js`, `cs.json`, `en-us.json` |
    | 0011 Recent searches | search page `routes/search.tsx`, `cs.json`, `en-us.json` |
    | 0012 Identify the app on its live connection | `utils/jellyfin-apiclient/compat.ts` |
+   | 0013 Drop pages that load after you left them | `viewContainer.js`, `ViewManagerPage.tsx`, `viewManager.js` |
 
 ## Changing one of our own files
 
