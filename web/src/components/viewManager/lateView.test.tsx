@@ -1,6 +1,6 @@
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { createMemoryRouter, RouterProvider } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useNavigate, type NavigateFunction } from 'react-router-dom';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 // Holds back a page's HTML until the test lets it through, like a slow connection.
@@ -34,7 +34,7 @@ vi.mock('../../apps/legacy/controllers/mediareports', () => ({
 vi.mock('../../apps/legacy/controllers/mediareports.html', () => ({ default: '<div data-role="page" id="reports"></div>' }));
 
 let root: Root;
-let router: ReturnType<typeof createMemoryRouter>;
+let navigate: NavigateFunction;
 
 const release = (id: string) => {
     waiting.forEach((letThrough, html) => {
@@ -56,13 +56,18 @@ beforeEach(async () => {
         React.useEffect(() => viewManager.hideView(), []);
         return <p>Home</p>;
     };
-    router = createMemoryRouter([
-        { path: '/home', element: <Home /> },
-        { path: '/analytics', element: <ViewManagerPage controller='analytics' view='analytics.html' /> },
-        { path: '/reports', element: <ViewManagerPage controller='mediareports' view='mediareports.html' /> }
-    ], { initialEntries: [ '/home' ] });
+    const App = () => {
+        navigate = useNavigate();
+        return (
+            <Routes>
+                <Route path='/home' element={<Home />} />
+                <Route path='/analytics' element={<ViewManagerPage controller='analytics' view='analytics.html' />} />
+                <Route path='/reports' element={<ViewManagerPage controller='mediareports' view='mediareports.html' />} />
+            </Routes>
+        );
+    };
     root = createRoot(document.getElementById('react')!);
-    await act(async () => root.render(<RouterProvider router={router} />));
+    await act(async () => root.render(<MemoryRouter initialEntries={[ '/home' ]}><App /></MemoryRouter>));
 });
 
 afterEach(async () => {
@@ -70,7 +75,7 @@ afterEach(async () => {
     vi.unstubAllGlobals();
 });
 
-const go = (path: string) => act(() => router.navigate(path));
+const go = (path: string) => act(async () => navigate(path));
 
 test('shows a page that finishes loading while it is still open', async () => {
     await go('/analytics');
@@ -125,7 +130,7 @@ test('leaving in the moment a page is being put on screen also drops it', async 
 
     // Also when it is reached with the Back button.
     await go('/home');
-    await act(() => router.navigate(-1));
+    await act(async () => navigate(-1));
     await settle();
     expect(visiblePages()).toEqual([ 'analytics' ]);
 });
