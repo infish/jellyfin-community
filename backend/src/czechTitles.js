@@ -5,13 +5,14 @@
 //
 // Left alone: locked titles, and titles that already have a language chosen.
 // Each title is handled once, so one that is switched back by hand stays so.
+import { CzechCollections } from './czechCollections.js';
 
 const PAGE = 500;
 export const LOOKUPS_PER_RUN = 50;
 // Jellyfin saves every episode along with a show, which can take a while.
 const WRITE_TIMEOUT_MS = 60_000;
 const REFRESH = new URLSearchParams({ metadataRefreshMode: 'FullRefresh', imageRefreshMode: 'FullRefresh', replaceAllMetadata: 'true', replaceAllImages: 'true' });
-const tmdbId = item => /^\d{1,10}$/.test(item.ProviderIds?.Tmdb ?? '') ? item.ProviderIds.Tmdb : '';
+export const tmdbId = item => /^\d{1,10}$/.test(item.ProviderIds?.Tmdb ?? '') ? item.ProviderIds.Tmdb : '';
 const isFree = item => !item.LockData && !item.PreferredMetadataLanguage;
 
 export class CzechTitles {
@@ -36,7 +37,7 @@ export class CzechTitles {
     async library() {
         const items = [];
         for (let start = 0; ; start += PAGE) {
-            const page = (await this.jellyfin(`/Items?Recursive=true&IncludeItemTypes=Movie,Series&CollapseBoxSetItems=false&Fields=ProviderIds,OriginalLanguage,Settings&EnableImages=false&SortBy=DateCreated,SortName&StartIndex=${start}&Limit=${PAGE}`))?.Items ?? [];
+            const page = (await this.jellyfin(`/Items?Recursive=true&IncludeItemTypes=Movie,Series&CollapseBoxSetItems=false&Fields=ProviderIds,OriginalLanguage,Settings,Genres,DateCreated&EnableImages=false&SortBy=DateCreated,SortName&StartIndex=${start}&Limit=${PAGE}`))?.Items ?? [];
             items.push(...page);
             if (page.length < PAGE) return items;
         }
@@ -51,6 +52,12 @@ export class CzechTitles {
             if (err.statusCode === 404) return 'unknown';
             throw err;
         }
+    }
+
+    // What an earlier check found out about a title that has no original language in Jellyfin.
+    knownLanguage(item) {
+        const state = this.stateOf(item);
+        return state === 'other' ? 'other' : state ? 'cs' : undefined;
     }
 
     async adminId() {
@@ -110,15 +117,23 @@ export function registerCzechTitles(app, store, upstreams, config) {
         apiKey: () => app.requestBoard?.libraryApiKey || '', tmdbToken: () => config.tmdbReadToken || '',
         log: err => app.log.warn({ err }, 'Czech titles check failed')
     });
+    const collections = new CzechCollections({
+        db: store.db, titles, tmdbToken: () => config.tmdbReadToken || '',
+        log: err => app.log.warn({ err }, 'Czech collections check failed')
+    });
+    const check = async () => {
+        if (config.czechTitlesEnabled) await titles.run();
+        if (config.czechCollectionsEnabled && !titles.closed) await collections.run();
+    };
     let timer;
     app.addHook('onReady', async () => {
-        if (!config.czechTitlesEnabled || config.mockUpstreams) return;
-        timer = setInterval(() => void titles.run(), config.czechTitlesIntervalMs);
+        if (!(config.czechTitlesEnabled || config.czechCollectionsEnabled) || config.mockUpstreams) return;
+        timer = setInterval(() => void check(), config.czechTitlesIntervalMs);
         timer.unref();
-        void titles.run();
+        void check();
     });
     app.addHook('onClose', async () => {
-        titles.closed = true; clearInterval(timer);
-        while (titles.running) await new Promise(resolve => setTimeout(resolve, 10));
+        titles.closed = collections.closed = true; clearInterval(timer);
+        while (titles.running || collections.running) await new Promise(resolve => setTimeout(resolve, 10));
     });
 }
